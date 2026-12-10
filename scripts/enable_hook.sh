@@ -682,16 +682,25 @@ MAP_SIZE=`( cd /eso && LD_PRELOAD="$PRELOAD_WRITE_DIR/libdmdt_flush.so" \
     $1 == 33 {
         for (i = 2; i < NF; i++) if ($i == "x") { print $(i - 1) "x" $(i + 1); exit }
     }'`
-# A GAL_PLAYER_WINDOW line in the card's settings is used only when the
-# display manager does not list the window (#19: a SEAT that never reported
-# its 1010x376, with its own map on the cockpit at every install).
+# A GAL_PLAYER_WINDOW line in the card's settings wins over the display
+# manager: the owner set it (#19: a SEAT that never reported its 1010x376;
+# #290: a Q7 K0730 whose window 33 is listed as 1440x455 while the map only
+# shows in a 1440x542 window). On a train whose "train" line says makewindow,
+# the profile's "make" window wins over the display manager too (K0730).
+MAP_DM=$MAP_SIZE
 MAP_SET=`sed -n 's/^GAL_PLAYER_WINDOW=\([0-9]*x[0-9]*\)[ 	]*$/\1/p' \
     "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
 MAP_FROM="display manager"
 MAP_GUESSED=
-if [ -z "$MAP_SIZE" ] && [ -n "$MAP_SET" ]; then
+if [ -n "$MAP_SET" ]; then
     MAP_SIZE=$MAP_SET
     MAP_FROM="GAL_PLAYER_WINDOW in gal_dualscreen.conf"
+elif [ -n "$CAR_WINDOW" ] && train_has "$PROFILES" "$TRAIN" makewindow; then
+    MAP_SIZE=$CAR_WINDOW
+    MAP_FROM="usual size on $TRAIN (profiles.conf)"
+fi
+if [ -n "$MAP_DM" ] && [ "$MAP_DM" != "$MAP_SIZE" ]; then
+    echo "  (the display manager lists window 33 as $MAP_DM)"
 fi
 # The window the player found on this cockpit at an earlier start
 # (window_fix.sh saves it; #95: a Tiguan's 1010x376 never listed at install).
@@ -1041,6 +1050,7 @@ else
         chmod 755 "$PRELOAD_WRITE_DIR/libcarplay_cluster.so.new" "$PRELOAD_WRITE_DIR/carplay_cluster.sh" && \
         mv "$PRELOAD_WRITE_DIR/libcarplay_cluster.so.new" "$PRELOAD_WRITE_DIR/libcarplay_cluster.so" && CARPLAY_OK=1
     if [ "$CARPLAY_OK" -eq 1 ]; then
+        echo "${CARD_ROOT%/*}" > "$PRELOAD_WRITE_DIR/carplay_sd_root"
         echo "Installed the CarPlay map files to: $PRELOAD_WRITE_DIR"
         if [ "$AIRPLAY_BY_TRAIN" -eq 1 ]; then
             echo "CarPlay map: this unit's CarPlay library ($AIRPLAY_NOW bytes) is car-tested on $TRAIN."
@@ -1163,6 +1173,20 @@ if [ "$CARPLAY_OK" -eq 1 ]; then
     fi
 else
     rm -f "$CARPLAY_SAFEAREA" 2>/dev/null || true
+fi
+
+# CLUSTERMAP_CARPLAY_RECENTER=1 (#290, off by default, not car-tested on an
+# MHI2 yet): a second ViewArea and one updateViewArea to it and back a second
+# after the cluster map appears, for a CarPlay map that stays off-centre.
+CARPLAY_RECENTER=$APP_MOUNT/root/mibr-carplay111-recenter.enabled
+rm -f "$CARPLAY_RECENTER" 2>/dev/null || true
+if [ "$CARPLAY_OK" -eq 1 ] &&
+   [ "`sed -n 's/^CLUSTERMAP_CARPLAY_RECENTER=\([01]\)[ 	]*$/\1/p' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`" = 1 ]; then
+    if : > "$CARPLAY_RECENTER" 2>/dev/null; then
+        echo "CarPlay map: recentring after start on (CLUSTERMAP_CARPLAY_RECENTER=1)"
+    else
+        echo "CarPlay map: could not turn recentring on; left off"
+    fi
 fi
 
 # What the iPhone draws on the cluster, from gal_dualscreen.conf. harman-f's
@@ -2074,6 +2098,78 @@ else
     case "$TRAIN" in
         *_AU57x_*) echo "CarPlay map: cockpit graphics guard not installed, $GK_WHY." ;;
     esac
+fi
+
+# ---- CarPlay route guidance: turn-by-turn on the HUD/cockpit (AU57x) --------
+# ipod-drvr-iap2.so is a small proxy around the unit's stock iAP2 driver
+# (preserved beside it as ipod-drvr-iap2.stock.so) that advertises iAP2
+# RouteGuidanceDisplayComponent (0x5200..0x5204) and writes active maneuver
+# updates to /tmp/clustermap-rgd.state for ClusterMapGfxKeep.jar to forward to
+# the AU57x HUD and cluster. Off by default; CLUSTERMAP_CARPLAY_RGD=1 turns it
+# on. 0 or absent restores the stock driver.
+RGD_CONF=`sed -n 's/^CLUSTERMAP_CARPLAY_RGD=\([a-z0-9]*\)[ 	]*$/\1/p' \
+    "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+IAP2_DLL=$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.so
+IAP2_STOCK=$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.stock.so
+IAP2_SRC=$CARD_ROOT/carplay/ipod-drvr-iap2.so
+IAP2_MARKER=$APP_MOUNT/eso/hmi/lsd/.aacluster_rgd_added
+RGD_WHY=
+if [ "$RGD_CONF" != 1 ]; then
+    RGD_WHY="off by default (CLUSTERMAP_CARPLAY_RGD=1 turns it on)"
+elif [ ! -r "$IAP2_SRC" ]; then
+    RGD_WHY="its file is not in this package"
+elif [ ! -r "$IAP2_DLL" ] && [ ! -r "$IAP2_STOCK" ]; then
+    RGD_WHY="this unit has no $IAP2_DLL"
+fi
+if [ -z "$RGD_WHY" ]; then
+    RGD_OK=0
+    if mount -uw "$APP_MOUNT" 2>/dev/null; then
+        if [ ! -r "$IAP2_STOCK" ]; then
+            if grep -q CLUSTERMAP_RGD_PROXY "$IAP2_DLL" 2>/dev/null; then
+                echo "WARNING: $IAP2_DLL is already the proxy and $IAP2_STOCK is missing; leaving it untouched." >&2
+            elif cp "$IAP2_DLL" "$IAP2_STOCK.new" 2>/dev/null &&
+                 [ "`file_size "$IAP2_DLL"`" = "`file_size "$IAP2_STOCK.new"`" ] &&
+                 chmod 755 "$IAP2_STOCK.new" 2>/dev/null &&
+                 mv "$IAP2_STOCK.new" "$IAP2_STOCK" 2>/dev/null; then
+                cp "$IAP2_STOCK" "$BACKUP_DIR/ipod-drvr-iap2.so.original" 2>/dev/null || true
+                echo "Saved untouched iAP2 driver: $IAP2_STOCK"
+            else
+                rm -f "$IAP2_STOCK.new" 2>/dev/null || true
+            fi
+        fi
+        if [ -r "$IAP2_STOCK" ] && ! grep -q CLUSTERMAP_RGD_PROXY "$IAP2_STOCK" 2>/dev/null; then
+            if cp "$IAP2_SRC" "$IAP2_DLL.new" 2>/dev/null &&
+               [ "`file_size "$IAP2_SRC"`" = "`file_size "$IAP2_DLL.new"`" ] &&
+               chmod 755 "$IAP2_DLL.new" 2>/dev/null &&
+               mv "$IAP2_DLL.new" "$IAP2_DLL" 2>/dev/null; then
+                : > "$IAP2_MARKER"
+                rm -f "$PRELOAD_WRITE_DIR/carplay_rgd_off" 2>/dev/null || true
+                RGD_OK=1
+            else
+                rm -f "$IAP2_DLL.new" 2>/dev/null || true
+            fi
+        fi
+        mount -ur "$APP_MOUNT" 2>/dev/null || true
+    fi
+    if [ "$RGD_OK" -eq 1 ]; then
+        echo "CarPlay map: HUD route guidance proxy on ($IAP2_DLL -> $IAP2_STOCK)."
+    else
+        echo "WARNING: could not install CarPlay HUD route guidance proxy; stock iAP2 driver kept." >&2
+    fi
+elif [ -r "$IAP2_STOCK" ] && ! grep -q CLUSTERMAP_RGD_PROXY "$IAP2_STOCK" 2>/dev/null; then
+    if mount -uw "$APP_MOUNT" 2>/dev/null; then
+        if cp "$IAP2_STOCK" "$IAP2_DLL.restore" 2>/dev/null &&
+           [ "`file_size "$IAP2_STOCK"`" = "`file_size "$IAP2_DLL.restore"`" ] &&
+           chmod 755 "$IAP2_DLL.restore" 2>/dev/null &&
+           mv "$IAP2_DLL.restore" "$IAP2_DLL" 2>/dev/null; then
+            rm -f "$IAP2_STOCK" "$IAP2_MARKER" 2>/dev/null || true
+            echo "CarPlay map: HUD route guidance proxy removed, $RGD_WHY."
+        else
+            rm -f "$IAP2_DLL.restore" 2>/dev/null || true
+            echo "WARNING: could not restore $IAP2_DLL from $IAP2_STOCK." >&2
+        fi
+        mount -ur "$APP_MOUNT" 2>/dev/null || true
+    fi
 fi
 
 # ---- Java interface: Android Auto cover art on the A3 8V cockpit (#195) ----

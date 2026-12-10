@@ -148,9 +148,29 @@ if [ "$CONFIG_HOOKED" -eq 1 ]; then
     VC_CTX=`vc_setting GAL_VC_CONTEXT 70`
     VC_DISP=`vc_setting GAL_VC_DISPLAY 4`
     VC_STOCK=`vc_setting GAL_VC_RESTORE_DISPLAYABLE_ID 33`
+    # GAL_VC_LAYOUTS (Audi TT, #99) lists "context:show:stock" entries separated
+    # by /: each context gets its own stock windows back instead of the one dc.
+    VC_LAYOUTS=
+    for f in "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" "$CARD_ROOT/gal_dualscreen.conf"; do
+        [ -r "$f" ] || continue
+        VC_LAYOUTS=`sed -n "s|^GAL_VC_LAYOUTS=\([0-9,:/]*\)[ 	]*\r*$|\1|p" "$f" 2>/dev/null | tail -1`
+        if [ -n "$VC_LAYOUTS" ]; then break; fi
+    done
+    restore_layout()
+    {
+        lctx=${1%%:*}
+        lstock=`echo "${1##*:}" | sed 's/,/ /g'`
+        [ -n "$lctx" ] && [ "$lctx" != "$1" ] && [ -n "$lstock" ] || return 1
+        (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt dc $lctx $lstock)
+    }
     VC_ROUTE_RESTORED=0
     if [ -x /eso/bin/apps/dmdt ]; then
-        if (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt dc $VC_CTX $VC_STOCK) &&
+        if [ -n "$VC_LAYOUTS" ]; then
+            VC_ROUTE_RESTORED=1
+            for entry in `echo "$VC_LAYOUTS" | sed 's|/| |g'`; do
+                restore_layout "$entry" || VC_ROUTE_RESTORED=0
+            done
+        elif (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt dc $VC_CTX $VC_STOCK) &&
            (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt sc $VC_DISP $VC_CTX); then
             VC_ROUTE_RESTORED=1
         fi
@@ -193,13 +213,29 @@ fi
 # disable in a row).
 if [ -d "$PRELOAD_WRITE_DIR" ] || [ -f "$APP_MOUNT/eso/lib/libdmdt_flush.so" ] ||
    [ -f "$APP_MOUNT/navigation/stream-player" ] ||
-   [ -f "$APP_MOUNT/navigation/opengl-render-qnx.clustermap-off" ]; then
+   [ -f "$APP_MOUNT/navigation/opengl-render-qnx.clustermap-off" ] ||
+   [ -f "$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.stock.so" ]; then
     if mount -uw "$APP_MOUNT" 2>/dev/null; then
         APP_WRITABLE=1
         rm -f "$APP_MOUNT/eso/lib/libdmdt_flush.so" 2>/dev/null || true
         # The CarPlay map's safe area, read only by its hook.
         rm -f "$APP_MOUNT/root/mibr-carplay111-safearea.conf" 2>/dev/null || true
+        rm -f "$APP_MOUNT/root/mibr-carplay111-recenter.enabled" 2>/dev/null || true
         rm -f "$APP_MOUNT/root/mibr-carplay111-nav-query.enabled" "$APP_MOUNT/root/mibr-carplay111-nav."* 2>/dev/null || true
+        # Restore the untouched iAP2 driver if the HUD route-guidance proxy was installed.
+        IAP2_DLL="$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.so"
+        IAP2_STOCK="$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.stock.so"
+        if [ -f "$IAP2_STOCK" ] && ! grep -q CLUSTERMAP_RGD_PROXY "$IAP2_STOCK" 2>/dev/null; then
+            if cp "$IAP2_STOCK" "$IAP2_DLL.restore" 2>/dev/null &&
+               chmod 755 "$IAP2_DLL.restore" 2>/dev/null &&
+               mv "$IAP2_DLL.restore" "$IAP2_DLL" 2>/dev/null; then
+                rm -f "$IAP2_STOCK" "$APP_MOUNT/eso/hmi/lsd/.aacluster_rgd_added" 2>/dev/null || true
+                echo "  put back: $IAP2_DLL (untouched iAP2 driver)"
+            else
+                rm -f "$IAP2_DLL.restore" 2>/dev/null || true
+                echo "  warning: could not restore $IAP2_DLL from $IAP2_STOCK" >&2
+            fi
+        fi
         # The older cluster renderer the install switched off (enable_hook.sh):
         # back as it was, started again by its own startup line at the next boot.
         if [ -f "$APP_MOUNT/navigation/opengl-render-qnx.clustermap-off" ] &&
