@@ -468,13 +468,58 @@ static unsigned g_vcContext = 70u;
 static unsigned g_vcDisplay = 4u;
 static unsigned g_vcDisplayable = 3u;
 static unsigned g_vcRestore = 33u;
-static char g_dmdtShow[32] = "dc 70 3";
-static char g_dmdtRestore[32] = "dc 70 33";
+static char g_dmdtShow[512] = "dc 70 3";
+static char g_dmdtRestore[512] = "dc 70 33";
 static char g_dmdtSelect[32] = "sc 4 70";
-static char g_dmdtCrashCmd[320] = "";
+static char g_dmdtCrashCmd[1280] = "";
+/*
+ * GAL_VC_LAYOUTS: several contexts, each with its own window lists, for a car
+ * whose own map is in more than one layout. The Audi TT (#99) shows it on the
+ * MMI's NAV screen, layouts 10 (NAV) and 89 (NAV with a route), under the HMI
+ * layer (16). Entries are separated by '/', each one
+ * "context:windows to show:stock windows", windows separated by ',':
+ *   GAL_VC_LAYOUTS=10:16,3:16,19/89:20,16,3:20,16,19
+ * Set, it replaces the single "dc context displayable" pair. The hook and the
+ * uninstaller read the same key for their restore.
+ */
+static char g_vcLayouts[160] = "";
+#define DMDT_SHELL_PREFIX "LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib IPL_CONFIG_DIR=/etc/eso/production /eso/bin/apps/dmdt "
+/* field 1: the windows to show, 2: the stock ones. One dmdt run per entry,
+ * chained into one string for dmdt_run_thread, which adds the prefix to the
+ * first and the stderr redirect to the last. */
+static void build_layout_cmds(char* out, size_t size, int field) {
+    char spec[sizeof(g_vcLayouts)];
+    char* save = NULL;
+    size_t used = 0;
+    out[0] = 0;
+    snprintf(spec, sizeof(spec), "%s", g_vcLayouts);
+    for (char* entry = strtok_r(spec, "/", &save); entry; entry = strtok_r(NULL, "/", &save)) {
+        char* ctx = entry;
+        char* show = strchr(ctx, ':');
+        char* stock = show ? strchr(show + 1, ':') : NULL;
+        if (!stock) continue;
+        *show++ = 0;
+        *stock++ = 0;
+        char* windows = field == 1 ? show : stock;
+        for (char* c = windows; *c; ++c) if (*c == ',') *c = ' ';
+        int n = snprintf(out + used, size - used, "%sdc %s %s",
+                         used ? " 2>/dev/null; " DMDT_SHELL_PREFIX : "", ctx, windows);
+        if (n < 0 || (size_t)n >= size - used) { out[used] = 0; break; }
+        used += (size_t)n;
+    }
+}
 static void build_dmdt_args() {
     snprintf(g_dmdtShow, sizeof(g_dmdtShow), "dc %u %u", g_vcContext, g_vcDisplayable);
     snprintf(g_dmdtRestore, sizeof(g_dmdtRestore), "dc %u %u", g_vcContext, g_vcRestore);
+    if (g_vcLayouts[0]) {
+        char show[sizeof(g_dmdtShow)], stock[sizeof(g_dmdtRestore)];
+        build_layout_cmds(show, sizeof(show), 1);
+        build_layout_cmds(stock, sizeof(stock), 2);
+        if (show[0] && stock[0]) {
+            snprintf(g_dmdtShow, sizeof(g_dmdtShow), "%s", show);
+            snprintf(g_dmdtRestore, sizeof(g_dmdtRestore), "%s", stock);
+        }
+    }
     snprintf(g_dmdtSelect, sizeof(g_dmdtSelect), "sc %u %u", g_vcDisplay, g_vcContext);
     snprintf(g_dmdtCrashCmd, sizeof(g_dmdtCrashCmd),
              "LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib IPL_CONFIG_DIR=/etc/eso/production /eso/bin/apps/dmdt %s 2>/dev/null; "
@@ -486,7 +531,7 @@ struct DmdtRun { const char* args; int status; };
 
 static void* dmdt_run_thread(void* arg) {
     DmdtRun* run = (DmdtRun*)arg;
-    char cmd[256];
+    char cmd[1024];
     snprintf(cmd, sizeof(cmd),
              "LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib IPL_CONFIG_DIR=/etc/eso/production /eso/bin/apps/dmdt %s 2>/dev/null",
              run->args);
@@ -627,14 +672,24 @@ static pthread_t g_ctxThread;
 static bool g_ctxThreadStarted = false;       /* main thread only */
 static unsigned g_ctxReasserts = 0;           /* context thread only */
 
+/* The context's first window; with GAL_VC_LAYOUTS the player's own window
+ * wherever it is listed, because the HMI layer sits above it. */
 static int parse_context_window(char* out, unsigned context) {
     bool inContext = false;
+    int first = -2;
     for (char* line = strtok(out, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         unsigned id = 0u;
-        if (sscanf(line, " context id: %u", &id) == 1) { inContext = (id == context); continue; }
-        if (inContext && sscanf(line, " %u (", &id) == 1) return (int)id;
+        if (sscanf(line, " context id: %u", &id) == 1) {
+            if (inContext) break;
+            inContext = (id == context);
+            continue;
+        }
+        if (inContext && sscanf(line, " %u (", &id) == 1) {
+            if (!g_vcLayouts[0] || id == g_vcDisplayable) return (int)id;
+            if (first < 0) first = (int)id;
+        }
     }
-    return -2;
+    return first;
 }
 
 static void* context_check_thread(void* arg) {
@@ -750,6 +805,10 @@ static bool g_hdRestartGal = false;       /* set by hd_recover(), done at exit *
 #define HD_STEP_PATH "/mnt/app/eso/lib/gal_dualscreen/hd_step"
 static unsigned g_nvssOutput = 1;         /* GAL_PLAYER_NVSS_OUTPUT: 1 as aberbic's cluster path; gal uses 0 (LVDS) for the centre screen */
 static bool g_nvssActive = false;
+/* GAL_PLAYER_NVSS_DIRECT=0: never draw straight with NvSS. On the Audi TT
+ * (#99) the player then held the decoder Android Auto's own screen needs:
+ * that screen gave up after a few seconds until the player lost NvSS. */
+static bool g_nvssDirect = true;
 
 #ifdef __QNX__
 struct NvssOpenParams { uint32_t output, reserved; uint8_t priority, useLayer, layer, pad; uint32_t buffers, r2, r3; };
@@ -786,6 +845,10 @@ static int g_nvssLargestAu = 0;   /* bytes, largest picture decoded so far */
 
 static bool nvss_open(int frameW, int frameH, int windowW, int windowH,
                       int marginW, int marginH) {
+    if (!g_nvssDirect) {
+        LOG("hwdecode: drawing straight to the cockpit is off (GAL_PLAYER_NVSS_DIRECT=0); decoding into memory");
+        return false;
+    }
     if (access(NVSS_OFF_MARKER, F_OK) == 0) {
         LOG("hwdecode: off for this boot (%s), using software decode", NVSS_OFF_MARKER);
         return false;
@@ -1049,6 +1112,13 @@ static bool g_nvmWanted = false;         /* hw asked and NvSS could not draw to 
  * software decode. The NvSS path above (Audi, drawing straight to the
  * cockpit) is not affected. */
 static bool g_hwHd = false;
+/* GAL_PLAYER_HW_VISIBLE=1: with a 720p/1080p frame decoded into memory, copy
+ * only the part the cockpit shows (the frame less GAL_SECONDARY_MARGINS) and
+ * hand that on as the picture, instead of the whole frame. On an Audi TT the
+ * 1440x542 shown is 38 % of 1920x1080: the full copy kept it at about 14
+ * pictures a second at 96 % CPU (#99); smondejar's visible-only copy reached
+ * about 25. Off by default until a car confirms it. */
+static bool g_hwVisible = false;
 #ifdef __QNX__
 #define NVM_MAX_PICS 24
 struct NvmPic { void* surface; int refs; };
@@ -1226,6 +1296,17 @@ static int nvm_cb_display(void*, void* p, long long) {
     int rc = p_nvmSurfaceLock(picture->surface, map);
     if (rc != 0) { LOG("hwdecode: NvMediaVideoSurfaceLock=0x%x", (unsigned)rc); g_nvmFailed = true; return 0; }
     int w = (int)g_nvmW, h = (int)g_nvmH;
+    int cx = 0, cy = 0, cw = w, ch = h;     /* the part copied out */
+    if (g_hwVisible && ((w == 1920 && h == 1080) || (w == 1280 && h == 720)) &&
+        (g_marginW > 0 || g_marginH > 0) && g_marginW < w - 16 && g_marginH < h - 16) {
+        cx = g_marginW / 2;                 /* as fit_frame places the content */
+        cy = g_marginH / 2;
+        cw = (w - g_marginW) & ~1;          /* 4:2:0 needs even sizes */
+        ch = (h - g_marginH) & ~1;
+        /* An 800x480 picture is Android Auto's own size, whose margins the
+         * renderer cuts again: keep the whole frame then. */
+        if (cw == 800 && ch == 480) { cx = 0; cy = 0; cw = w; ch = h; }
+    }
     const uint8_t* srcY = (const uint8_t*)(uintptr_t)map[2];
     const uint8_t* srcU = (const uint8_t*)(uintptr_t)map[4];
     const uint8_t* srcV = (const uint8_t*)(uintptr_t)map[6];
@@ -1240,23 +1321,26 @@ static int nvm_cb_display(void*, void* p, long long) {
         return 0;
     }
     pthread_mutex_lock(&g_frameMutex);
-    RGBABuffer* buf = g_framePool.getWriteBuffer(w, h);
+    RGBABuffer* buf = g_framePool.getWriteBuffer(cw, ch);
     buf->packetBytes = g_nvmPacketBytes;
     buf->isKeyframe = g_nvmPacketKey;
     buf->colorFull = g_nvmFull;
     buf->colorBt709 = g_nvmBt709;
     uint8_t* dstY = buf->pixels;
-    uint8_t* dstU = dstY + (w * h);
-    uint8_t* dstV = dstU + ((w / 2) * (h / 2));
-    for (int y = 0; y < h; ++y) memcpy(dstY + y * w, srcY + (size_t)y * pitchY, w);
+    uint8_t* dstU = dstY + (cw * ch);
+    uint8_t* dstV = dstU + ((cw / 2) * (ch / 2));
+    for (int y = 0; y < ch; ++y)
+        memcpy(dstY + y * cw, srcY + (size_t)(cy + y) * pitchY + cx, cw);
     if ((g_decodedFrameCount & 31u) == 0) {
         uint64_t sum = 0, count = 0;
-        for (int y = 8; y < h; y += 16)
-            for (int x = 8; x < w; x += 16, ++count) sum += dstY[y * w + x];
+        for (int y = 8; y < ch; y += 16)
+            for (int x = 8; x < cw; x += 16, ++count) sum += dstY[y * cw + x];
         g_lastLuma = count ? (unsigned)(sum / count) : 0u;
     }
-    for (int y = 0; y < h / 2; ++y) memcpy(dstU + y * (w / 2), srcU + (size_t)y * pitchU, w / 2);
-    for (int y = 0; y < h / 2; ++y) memcpy(dstV + y * (w / 2), srcV + (size_t)y * pitchV, w / 2);
+    for (int y = 0; y < ch / 2; ++y)
+        memcpy(dstU + y * (cw / 2), srcU + (size_t)(cy / 2 + y) * pitchU + cx / 2, cw / 2);
+    for (int y = 0; y < ch / 2; ++y)
+        memcpy(dstV + y * (cw / 2), srcV + (size_t)(cy / 2 + y) * pitchV + cx / 2, cw / 2);
     g_framePool.publishWrite();
     g_newFrameReady = true;
     g_decodedFrameCount++;
@@ -1264,9 +1348,16 @@ static int nvm_cb_display(void*, void* p, long long) {
     pthread_cond_signal(&g_frameCond);
     pthread_mutex_unlock(&g_frameMutex);
     p_nvmSurfaceUnlock(picture->surface);
-    if (g_nvmPublished++ == 0)
+    if (g_nvmPublished++ == 0) {
         LOG("hwdecode: first picture from the hardware decoder (%dx%d, pitches %u/%u) t=%llu.%03llu",
             w, h, (unsigned)pitchY, (unsigned)pitchU, T_ARGS(now_us()));
+        if (cw != w || ch != h)
+            LOG("hwdecode: copying only the visible %dx%d at %d,%d of each %dx%d picture (GAL_PLAYER_HW_VISIBLE=1)",
+                cw, ch, cx, cy, w, h);
+        else if (g_hwVisible)
+            LOG("hwdecode: GAL_PLAYER_HW_VISIBLE=1 has nothing to cut here (%dx%d frame, margins %dx%d); copying it whole",
+                w, h, g_marginW, g_marginH);
+    }
     return 1;
 }
 
@@ -2344,6 +2435,10 @@ static void load_player_config() {
             } else if (strcmp(key, "GAL_VC_DISPLAYABLE_ID") == 0) {
                 int v = atoi(val);
                 if (v > 0 && v < 1000) g_vcDisplayable = (unsigned)v;
+            } else if (strcmp(key, "GAL_VC_LAYOUTS") == 0) {
+                /* Digits and separators only: it ends up in a shell command. */
+                if (strlen(val) < sizeof(g_vcLayouts) && strspn(val, "0123456789,:/") == strlen(val))
+                    snprintf(g_vcLayouts, sizeof(g_vcLayouts), "%s", val);
             } else if (strcmp(key, "GAL_VC_RESTORE_DISPLAYABLE_ID") == 0) {
                 int v = atoi(val);
                 if (v > 0 && v < 1000) g_vcRestore = (unsigned)v;
@@ -2360,9 +2455,14 @@ static void load_player_config() {
             } else if (strcmp(key, "GAL_ACK_EVERY_FRAME") == 0) {
                 /* 1: ACK every frame; the hook reads the same key. */
                 g_ackEveryFrame = atoi(val) == 1;
+            } else if (strcmp(key, "GAL_PLAYER_NVSS_DIRECT") == 0) {
+                g_nvssDirect = atoi(val) != 0;
             } else if (strcmp(key, "GAL_PLAYER_HW_HD") == 0) {
                 /* 1: the unit's decoder into memory for 720p/1080p frames too. */
                 g_hwHd = atoi(val) == 1;
+            } else if (strcmp(key, "GAL_PLAYER_HW_VISIBLE") == 0) {
+                /* 1: copy only the shown part of a hardware-decoded HD frame. */
+                g_hwVisible = atoi(val) == 1;
             } else if (strcmp(key, "GAL_PLAYER_REASSERT") == 0) {
                 /* 1: switch the cockpit to the player again when the unit set it back. */
                 g_reassert = atoi(val) == 1;
@@ -2444,6 +2544,8 @@ static void load_player_config() {
     if (g_vcContext != 70u || g_vcDisplay != 4u || g_vcDisplayable != 3u || g_vcRestore != 33u)
         LOG("dmdt: cockpit context %u on display %u, player displayable %u, stock map %u (from the settings)",
             g_vcContext, g_vcDisplay, g_vcDisplayable, g_vcRestore);
+    if (g_vcLayouts[0])
+        LOG("dmdt: layouts %s: show '%s', restore '%s'", g_vcLayouts, g_dmdtShow, g_dmdtRestore);
 
     // Environment variables override config file
     const char* env_threads = getenv("GAL_PLAYER_THREADS");
