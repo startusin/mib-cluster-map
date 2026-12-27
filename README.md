@@ -9,12 +9,12 @@ Harman MIB2 / MIB2.5 High head unit ("Discover Pro").
 | Phone | On the cluster |
 |---|---|
 | Android Auto | The Google Maps or Waze map, live. Working on many VW, SEAT, Skoda and Audi units |
-| Android Auto, on firmware without a map profile | Turn-by-turn arrows, distance and track ([adi961's jar](https://github.com/adi961/mib2-android-auto-vc), [our fork](https://github.com/MacsInSpace/mib2-android-auto-vc)), on SEAT `P4708`/`P4709` and others |
+| Android Auto, on firmware without a map profile | Turn-by-turn arrows, distance and track ([adi961's jar](https://github.com/adi961/mib2-android-auto-vc), [our fork](https://github.com/mib2h/mib2h-android-auto-vc)), on SEAT `P4708`/`P4709` and others |
 | Apple CarPlay | The Apple Maps, Google Maps or Waze map, live. Working on VW, SEAT, Skoda and Audi units, best with the iPhone on a cable ([CarPlay](docs/CarPlay.md)) |
 
 **Will it work on my car?** You need a Harman MIB2/MIB2.5 High unit and a
-digital cluster; the list of firmware that works is in the FAQ:
-[Is my car supported?](docs/FAQ.md#your-car)
+digital cluster. Look up your firmware on
+[Supported cars](docs/SupportedCars.md), one row per train.
 
 Cars owners have run it on so far (the firmware train decides, not the
 model; the full list with trains is in the FAQ):
@@ -22,10 +22,10 @@ model; the full list with trains is in the FAQ):
 | Make | Models |
 |---|---|
 | VW | Golf 7 / 7.5 (incl. GTE, R, Alltrack), Passat B8 (incl. GTE, Alltrack, R wagon), Tiguan, Arteon |
-| SEAT | Leon / Cupra (`P4708`, `P4709`) |
+| SEAT | Leon / Cupra (`P4708`, `P4709`), Tarraco |
 | Skoda | Superb 3, Kodiaq (`P4526`, `P4523`) |
-| Audi | A4 B9, Q5 FY, A3/S3/RS3 8V, A6/A7/RS7 C7.5 (EU, US, China), Q2 |
-| Ported, waiting for a first car | Audi A6/A7 C7.5 Taiwan `P0011`, Audi Q7 4M China `K0730` |
+| Audi | A4 B9 (EU, US, Japan; also with the colour DIS), Q5 FY, A3/S3/RS3 8V, A6/A7/RS7 C7.5 (EU, US, China, Korea, Taiwan), TT 8S, Q2, Q7 4M (China) |
+| Porsche | Panamera 971 (first car, its own settings: see the FAQ) |
 
 It installs from an SD card as a software update. No toolbox, laptop or
 command line is needed. The installer checks the unit and installs what fits
@@ -66,9 +66,10 @@ VW map.
    appears, then `Software updates/versions` > `Update` > the SD card >
    **`MIB Cluster Map`**. Let it finish (a "Version back documentation"
    screen at the end is normal: press `Cancel`), then hold the power button
-   for ten seconds to reboot. Audi: the update menu is **BACK + upper-left**
-   button and needs developer mode switched on in the head unit (5F). To
-   stop the card starting on its own, rename `Swdlautorun.txt` to
+   for ten seconds to reboot. Audi: the buttons that open the
+   update menu depend on the console, see
+   [the FAQ](docs/FAQ.md#find-train); if it doesn't open, developer mode (5F)
+   may be needed. To stop the card starting on its own, rename `Swdlautorun.txt` to
    `_Swdlautorun.txt` (see the
    [Install guide](docs/Install.md#route-1-software-update)).
 3. **Use it.** Plug in the phone, start a map, and switch the cluster to its
@@ -88,9 +89,9 @@ uninstall on the first screen, and three screens under it:
 
 | Screen | What is there |
 |---|---|
-| `ClusterMapPicture` | Sharper map on/off, map always light / always dark / following the headlights (reboot after) |
-| `ClusterMapOptions` | Hardware decoder on/off, keep the phone's map on/off (reconnect the phone), cluster map off/on (reboot after) |
-| `ClusterMapSupport` | Files for porting, the turn-arrows switch, the hardware decoder check, performance figures in the log |
+| `ClusterMapAndroidAuto` | Map off/on, light / dark / following the headlights, picture size, hardware decoder, keep the phone's map (reconnect the phone) |
+| `ClusterMapCarPlay` | Map off/on, what it shows, the turn card's place, keep the map during a route (reboot after) |
+| `ClusterMapSupport` | Files for porting, the turn-arrows switch, the hardware decoder check, performance figures in the log, the settings page on/off |
 
 Anything else is a line in `ClusterMap/gal_dualscreen.conf`: change it, then
 install again. **Why there are settings:** the cockpits differ (800×480 on
@@ -112,7 +113,7 @@ original state**, then reboot (or see the [FAQ](docs/FAQ.md#installing-and-updat
 The [FAQ](docs/FAQ.md) answers the ones that come up most: which cars work,
 updating, where settings are, the map going when a route starts, sending
 logs, what the cockpit can and cannot show, CarPlay sizes. Write in any
-language. Other questions: open an [issue](https://github.com/MacsInSpace/mib-cluster-map/issues) with your car, firmware train and `update_result.txt`.
+language. Other questions: open an [issue](https://github.com/mib2h/mib2h-cluster-map/issues) with your car, firmware train and `update_result.txt`.
 
 ## Where the project stands
 
@@ -135,7 +136,8 @@ step-by-step for porting your own car.
 | [FAQ](docs/FAQ.md) | Supported cars, updating, common problems, what it can and cannot do |
 | [Features](docs/Features.md) | Every feature asked for: available, on the to-do list, not possible, not planned |
 | [Install guide](docs/Install.md) | Install routes, the menu, settings, logs, safety and recovery, getting your unit added |
-| [Settings](docs/Settings.md) | Every setting, why it exists, and when to change it |
+| [Settings](docs/Settings.md) | Every setting, why it exists, and when to change it; the green menu |
+| [Settings page](docs/SettingsPage.md) | The page on the car's own screen (test): switching it on, which cars |
 | [CarPlay](docs/CarPlay.md) | The CarPlay map: design, status, testing |
 | [Development](docs/Development.md) | How it works, what was learned, adding a firmware, building |
 | [Native wireless](docs/research/wireless.md) | Why the unit itself won't do wireless Android Auto or CarPlay (2.4 GHz only), and the tests |
@@ -151,8 +153,30 @@ A fix of your own is even better, as a pull request.
 Read them first: the system log can contain phone names and Bluetooth
 addresses.
 
+## Promo
+
+Thanks to everyone spreading the word:
+
+- **Marco** ([machina.marco](https://www.instagram.com/reel/DhDbHODIa66)) on
+  Instagram: *Google Maps on a VW digital cockpit: free mod, built with Claude*.
+- **Lemur Logic** on YouTube:
+  [KOSTENLOS CarPlay & Android Auto Maps im Audi A6/A7 C7 - nachrüsten!](https://www.youtube.com/watch?v=Z3BlBhJ0aWg)
+  (German).
+
+Made a video or post about it? Open an issue or discussion with the link and
+it can go here.
+
 ## Credits
 
+- **Lanye-z** ([MHI2Q-CarPlay-MMI-Mirror](https://github.com/Lanye-z/MHI2Q-CarPlay-MMI-Mirror)),
+  **yuedizhibo** ([MHI2Q-CarPlay-AltScreen](https://github.com/yuedizhibo/MHI2Q-CarPlay-AltScreen))
+  and **omonob** ([VW-MHI2-Wireless-Carplay-Maps](https://github.com/omonob/VW-MHI2-Wireless-Carplay-Maps)):
+  among the first public projects to put a phone's screen or map on the
+  MHI2/MHI2Q virtual cockpit (September 2026), before this project or its
+  upstream existed. They showed it could be done. Their code isn't used here,
+  but omonob's CarPlay findings are in [CarPlay](docs/CarPlay.md), and
+  harman-f's CarPlay hook, which the CarPlay map builds on, compared its work
+  against all three.
 - **chopinwong01**: [mhi2-android-auto-video-vc](https://github.com/chopinwong01/mhi2-android-auto-video-vc),
   the hook and player this project is forked from. Its design notes and
   development story stay there.
@@ -163,7 +187,7 @@ addresses.
   its update metadata are bundled unmodified under `thirdparty/` (MIT).
 - **adi961**: mib2-android-auto-vc, the turn-arrows jar. Bundled under
   `thirdparty/` (MIT) as the arrows mode, built from
-  [our maintained fork](https://github.com/MacsInSpace/mib2-android-auto-vc).
+  [our maintained fork](https://github.com/mib2h/mib2h-android-auto-vc).
 - **harman-f** ([mhi2_altscreen_carplay](https://github.com/harman-f/mhi2_altscreen_carplay))
   and **aberbic** ([Audi MHI2 AltScreen](https://github.com/aberbic/Audi-MHI2-Virtual-Cockpit-Altscreen-CarPlay-AndroidAuto)):
   the open CarPlay cluster work the CarPlay map builds on. harman-f's hook is

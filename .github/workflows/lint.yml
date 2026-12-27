@@ -28,6 +28,8 @@ jobs:
         run: python3 tools/unit_tool_options.py "$CARD"
       - name: Shell lint self-test
         run: sh tests/unit_shell_lint_test.sh
+      - name: Restart entry of the green menu
+        run: sh tests/reboot_menu_test.sh
       - name: Regression guards (tests/regression_guards.sh)
         run: sh tests/regression_guards.sh
       - name: Firmware batch self-test (tests/fw_batch_test.py, fake gal files)

@@ -1,0 +1,79 @@
+# The hand-kept half of docs/SupportedCars.md. The other half comes from
+# config/profiles.conf; tools/supported_cars.py joins the two and writes the page.
+# One line per train, tabs between: group, train (no _1/_2), cars, Android Auto,
+# CarPlay, note. "-" for Android Auto or CarPlay means: what profiles.conf says.
+# Other words: works, expected, trial, update, unknown, no.
+VW	MHI2_ER_VWG13_P4521	Golf 7.5, Tiguan, Golf Alltrack	-	works	
+VW	MHI2_ER_VWG13_K4525	Golf	-	works	
+VW	MHI2_ER_VWG13_P4512	Golf R, Passat B8, Tiguan	-	works	
+VW	MHI2_ER_VWG13_P4174	Passat R wagon	-	unknown	#49
+VW	MHI2_ER_VWG13_P3657	Golf GTE	-	works	#100, #300
+VW	MHI2_US_VWG13_P3662	Golf (US)	-	works	#10
+VW	MHI2_US_VWG13_P3659	US	expected	works	#213
+VW	MHI2_ER_VWG11_K3342	Passat B8 and GTE, Tiguan (8 in screen)	-	-	With an iPhone leave `CLUSTERMAP_ADD_NAVIGNORE` at 0: CarPlay stops connecting (#62)
+VW	MHI2_ER_VWG11_K3332	Golf 7, Passat B8	-	-	#45, #231
+VW	MHI2_ER_VWG11_P3301	8 in screen	-	-	#33
+VW	MHI2_ER_VWG11_S2125	Passat B8, original firmware	update	update	Update to `K3342` first (#39)
+VW	MHI2_ER_VWG11_K2158	8 in screen, older firmware	update	update	Update to `K3342` first
+VW	MHI2_JP_VW48x_P0953	Japan	trial	unknown	#37
+VW	MHI2_JP_VW48x_P1001	Arteon (Japan)	-	unknown	#317
+VW	MHI2_CN_VW48x_P1102	China	-	unknown	
+VW	MHI2_CN_VW48x_P0841	China	expected	expected	
+VW	MHI2_CN_VW48x_P0627	China	unknown	-	
+SEAT	MHI2_ER_SEG11_P4708	Leon, Cupra	-	unknown	
+SEAT	MHI2_ER_SEG11_P4709	Leon, Cupra, Tarraco	-	works	
+SEAT	MHI2_ER_SEG11_P4193		-	unknown	
+SEAT	MHI2_ER_SEG11_P4517		expected	expected	
+SEAT	MHI2_ER_SEG11_K4522		expected	expected	
+SEAT	MHI2_ER_SEG11_P3302		unknown	-	
+Skoda	MHI2_ER_SKG13_P4526	Superb 3, Kodiaq	-	works	#15, #146
+Skoda	MHI2_ER_SKG13_P4523		-	unknown	#56
+Skoda	MHI2_ER_SKG13_P4518		expected	expected	
+Skoda	MHI2_ER_SKG11_K3343		-	-	
+Skoda	MHI2_ER_SKG11_K3333		expected	-	
+Skoda	MHI2_ER_SKG11_K2129	Older firmware	update	update	Update to `K3343` first
+Audi	MHI2_ER_AUG22_K3346	A4 B9, Q5 FY	-	works	#14, #96, #295
+Audi	MHI2_ER_AUG22_K3344	A4 B9, Q5 FY	-	unknown	The older name of `K3346` (#14)
+Audi	MHI2_ER_AUG22_P3241	A4 B9 with the colour display	unknown	works	#304
+Audi	MHI2_US_AUG22_K3345	A4 B9 (US)	-	works	#301
+Audi	MHI2_US_AUG22_K3347	A4 B9 (US)	expected	-	
+Audi	MHI2_TW_AUG22_P0701	A4 B9 (Taiwan)	-	unknown	A route still shows the compass (#104)
+Audi	MHI2_JP_AUG22_P0623	A4 B9 (Japan)	unknown	trial	#277
+Audi	MHI2_CN_AUG22_K0730	Q7 4M (China)	-	trial	#274, #290
+Audi	MHI2_ER_AU37x_P5089	A3, S3, RS3 8V	-	-	#51, #192
+Audi	MHI2_ER_AU37x_P5153	A3, S3 8V	-	unknown	#63, #155
+Audi	MHI2_ER_AU37x_P4203	A3, S3 8V	-	unknown	#81
+Audi	MHI2_US_AU37x_P5107	A3 (US)	-	-	
+Audi	MHI2_US_AU37x_K5512	A3 (US)	-	-	
+Audi	MHI2_US_AU37x_P4219	A3 (US)	expected	expected	
+Audi	MHI2_ER_AU276_P3243	Q2	-	trial	#157
+Audi	MHI2_ER_AU276_P5088	Q2	-	-	
+Audi	MHI2_ER_AU276_P5510	Q2	-	-	#330
+Audi	MHI2_US_AU276_P5083	Q2 (US)	-	-	
+Audi	MHI2_ER_AU43x_P5098	TT 8S	works	-	Needs its own settings (#99)
+Audi	MHI2_US_AU43x_P5124	TT 8S (US)	-	-	Needs its own settings (#99)
+Audi	MHI2_US_AU43x_P5180	TT 8S (US)	-	-	Needs its own settings (#99)
+Audi	MHI2_ER_AU62x_P5099	Q7	expected	-	
+Audi	MHI2_ER_AU62x_K3331	Q7	-	-	
+Audi	MHI2_US_AU62x_P5125	Q7 (US)	expected	-	
+Audi	MHI2_US_AU62x_P5181	Q7 (US)	expected	-	
+Audi	MHI2_ER_AU57x_K3663	A6, A7, RS7 C7.5	-	works	#68, #140, #147
+Audi	MHI2_ER_AU57x_P3634	A6 C7.5	-	works	#158, #204, #230
+Audi	MHI2_ER_AU57x_P3236	A6, A7 C7.5	-	unknown	#127
+Audi	MHI2_US_AU57x_K3341	A7 C7.5 (US)	-	-	
+Audi	MHI2_US_AU57x_P3327	A6, A7 C7.5 (US)	-	-	#168
+Audi	MHI2_US_AU57x_P3237	A6, A7 C7.5 (US)	-	-	#176
+Audi	MHI2_US_AU57x_K3324	A6, A7 C7.5 (US)	unknown	-	
+Audi	MHI2_KR_AU57x_P0901	A6, A7 C7.5 (Korea)	-	trial	#164
+Audi	MHI2_CN_AU57x_K1006	A6L, A7 C7.5 (China)	-	works	#279
+Audi	MHI2_TW_AUG11_S0011	A6 C7.5 (Taiwan)	-	unknown	#313
+Audi	MHI2_TW_AUG11_P0011	A6, A7 C7.5 (Taiwan)	-	trial	#243
+Audi	MHI2_ER_AU57x_K2570	A6, A7 C7.5, older firmware	update	-	Android Auto: update to `K3663` first
+Audi	MHI2_ER_AU57x_K2589	A6, A7 C7.5, older firmware	update	-	Android Auto: update to `K3663` first
+Audi	MHI2_US_AU62x_K2569	Q7 (US), older firmware	update	-	
+Audi	MHI2_US_AU62x_K2588	Q7 (US), older firmware	update	-	
+Porsche	MHI2_ER_POG24_K5137	Panamera 971	trial	-	Needs its own settings (#322)
+Porsche	MHI2_ER_POG24_K4196	Panamera	-	-	Cockpit settings not known yet
+Porsche	MHI2_ER_POG11_K5126		-	-	Cockpit settings not known yet
+Porsche	MHI2_US_POG24_K5136	US	expected	-	Cockpit settings not known yet
+Porsche	MHI2_US_POG11_K5186	US	expected	-	Cockpit settings not known yet

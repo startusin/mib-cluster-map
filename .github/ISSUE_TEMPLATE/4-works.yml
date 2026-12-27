@@ -1,0 +1,115 @@
+name: 'It works on my car'
+description: 'Tell us it works, so your car can go on the supported list.'
+labels: ['works']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Write in your own language if that is easier. Only the train is required.
+  - type: dropdown
+    id: train
+    attributes:
+      label: 'Firmware train'
+      description: 'It is on the green menu''s Status screen and at the top of update_result.txt. Ignore a _1 or _2 at the end. [How to find your train](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#find-train)'
+      options:
+        - 'Not in this list'
+        - 'MHI2_CN_AU57x_K1006'
+        - 'MHI2_CN_AUG22_K0730'
+        - 'MHI2_CN_VW48x_P1102'
+        - 'MHI2_ER_AU276_P3243'
+        - 'MHI2_ER_AU276_P5088'
+        - 'MHI2_ER_AU276_P5510'
+        - 'MHI2_ER_AU37x_P4203'
+        - 'MHI2_ER_AU37x_P5089'
+        - 'MHI2_ER_AU37x_P5153'
+        - 'MHI2_ER_AU43x_P5098'
+        - 'MHI2_ER_AU57x_K3663'
+        - 'MHI2_ER_AU57x_P3236'
+        - 'MHI2_ER_AU57x_P3634'
+        - 'MHI2_ER_AU62x_K3331'
+        - 'MHI2_ER_AUG22_K3344'
+        - 'MHI2_ER_AUG22_K3346'
+        - 'MHI2_ER_POG11_K5126'
+        - 'MHI2_ER_POG24_K4196'
+        - 'MHI2_ER_SEG11_P4193'
+        - 'MHI2_ER_SEG11_P4708'
+        - 'MHI2_ER_SEG11_P4709'
+        - 'MHI2_ER_SKG11_K3343'
+        - 'MHI2_ER_SKG13_P4523'
+        - 'MHI2_ER_SKG13_P4526'
+        - 'MHI2_ER_VWG11_K3332'
+        - 'MHI2_ER_VWG11_K3342'
+        - 'MHI2_ER_VWG11_P3301'
+        - 'MHI2_ER_VWG13_K4525'
+        - 'MHI2_ER_VWG13_P3657'
+        - 'MHI2_ER_VWG13_P4174'
+        - 'MHI2_ER_VWG13_P4512'
+        - 'MHI2_ER_VWG13_P4521'
+        - 'MHI2_JP_VW48x_P1001'
+        - 'MHI2_KR_AU57x_P0901'
+        - 'MHI2_TW_AUG11_P0011'
+        - 'MHI2_TW_AUG11_S0011'
+        - 'MHI2_TW_AUG22_P0701'
+        - 'MHI2_US_AU276_P5083'
+        - 'MHI2_US_AU37x_K5512'
+        - 'MHI2_US_AU37x_P5107'
+        - 'MHI2_US_AU43x_P5124'
+        - 'MHI2_US_AU43x_P5180'
+        - 'MHI2_US_AU57x_K3341'
+        - 'MHI2_US_AU57x_P3237'
+        - 'MHI2_US_AU57x_P3327'
+        - 'MHI2_US_AUG22_K3345'
+        - 'MHI2_US_AUG22_K3347'
+        - 'MHI2_US_VWG13_P3662'
+    validations:
+      required: true
+  - type: input
+    id: train_other
+    attributes:
+      label: 'Train, if it is not in the list'
+      placeholder: 'MHI2_ER_VWG13_P4521'
+    validations:
+      required: false
+  - type: input
+    id: car
+    attributes:
+      label: 'Car and year'
+      placeholder: 'VW Passat B8, 2018'
+    validations:
+      required: false
+  - type: dropdown
+    id: phone
+    attributes:
+      label: 'Phone'
+      options:
+        - 'Android Auto'
+        - 'CarPlay'
+        - 'Both'
+    validations:
+      required: false
+  - type: dropdown
+    id: connection
+    attributes:
+      label: 'Connection'
+      description: 'Choose every way you tried.'
+      multiple: true
+      options:
+        - 'Cable'
+        - 'Wireless adapter'
+        - 'mib2h-wireless direct (no adapter)'
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: 'ClusterMap version'
+      placeholder: 'v1.2.24'
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: 'Photos, logs, anything you changed'
+      description: 'Optional. Drag files in here. Logs can contain phone names and Bluetooth addresses, and photos can show a VIN: check them first.'
+    validations:
+      required: false

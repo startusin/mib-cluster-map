@@ -1,0 +1,40 @@
+# Labels a new issue from the answers in the "Something doesn't work" and "Add
+# my car" forms. It only picks from the fixed list below: nothing from the
+# issue's text is run. The option texts must match .github/ISSUE_TEMPLATE/.
+name: Issue labels
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const body = (context.payload.issue.body || '').replace(/\r/g, '');
+            const answer = (heading) => {
+              const at = body.split('\n').indexOf('### ' + heading);
+              if (at < 0) return '';
+              return body.split('\n').slice(at + 1).find((l) => l.trim()) || '';
+            };
+            const wrong = {
+              "It won't install, or the update keeps restarting": 'install',
+              'Installed, but the map never shows': 'map-not-showing',
+              "The map goes away or the car's map comes back": 'map-lost',
+              'Size or position of the map': 'layout',
+              'Steering-wheel zoom': 'zoom',
+              'Song info or covers': 'music',
+              'Turn arrows or head-up display': 'arrows-hud',
+              'Wireless adapter': 'adapter',
+              'Picture quality or speed': 'picture-quality',
+            };
+            const labels = [];
+            const w = wrong[answer("What's wrong").trim()];
+            if (w) labels.push(w);
+            if (/\(not supported\)$/.test(answer('Train starts with').trim())) labels.push('unsupported-unit');
+            if (labels.length) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: context.issue.number, labels });
+            }

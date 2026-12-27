@@ -340,7 +340,7 @@ can read ARM disassembly.
 The turn-arrows jar is a separate port: it replaces Java classes of the
 unit's interface and has to be rebuilt against that firmware's `lsd.jxe`
 (the 55 MB collect entry copies it) in
-[our fork](https://github.com/MacsInSpace/mib2-android-auto-vc) of
+[our fork](https://github.com/mib2h/mib2h-android-auto-vc) of
 [adi961's project](https://github.com/adi961/mib2-android-auto-vc), which
 adi961 no longer maintains. Its README lists our changes; the bundled jar is
 the fork's release, built against `P4521` and car-tested there. adi961's
@@ -362,11 +362,22 @@ cd qnx65-armv7-toolchain && ./host-scripts/qnx-run.sh build 8.5
 cd ../mib-cluster-map
 ./build_local.sh            # hook, helper, FFmpeg, player, dist/sdcard and the release zip
 ./build_local.sh player     # only the player; also: hook, package
+./build_local.sh quick      # as the first, without the Java checks: a card to try
 ```
 
 FFmpeg 6.1.5 is downloaded, checked and built on first use.
 
+The Java checks (the `*_logic_test.sh` against fakes) play their scenarios
+in real time, so their runs go side by side; a full build takes about a
+minute and a half. They are skipped when nothing they read (the Java
+sources, the checks, the green menu) changed since they last passed
+(`build/java-tests.ok`); `FORCE_TESTS=1 ./build_local.sh` runs them anyway.
+`quick` never runs them: build in full before committing.
+
 ## Testing on a car
+
+Reading an owner's `gal_dualscreen.log`: [Logs.md](Logs.md) lists every `event=` line, what it
+means and what to check (generated from `src/` and `docs/log_meanings.tsv`).
 
 Run everything in docs/Testing.md first.
 

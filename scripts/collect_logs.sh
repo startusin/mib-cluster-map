@@ -35,12 +35,40 @@ limited()
     done
     wait $LP 2>/dev/null || :
 }
-cp /tmp/gal_dualscreen.log /tmp/stream-player.log /tmp/gal_kombi_ready /tmp/clustermap_final.txt /tmp/VCAndroidAuto.log $OUT/ 2>/dev/null
+cp /tmp/gal_dualscreen.log /tmp/stream-player.log /tmp/gal_kombi_ready /tmp/clustermap_final.txt /tmp/VCAndroidAuto.log /tmp/vcviewswitch.log /tmp/mib-settings-ui.log /tmp/mib-settings.log $OUT/ 2>/dev/null
+cp /tmp/clustermap-softkeys.log $OUT/ 2>/dev/null
 sloginfo > $OUT/sloginfo.txt 2>&1
-pidin ar > $OUT/pidin_ar.txt 2>&1
+# The Java start-up line carries the car's VIN and SIM IMSI
+# (-DmyAudi.VIN=..., -DmyAudi.IMSI=...): owners post this file publicly
+# (#277, #322), so both are blanked here. Guard 18 keeps this.
+pidin ar 2>&1 | sed -e 's/\(-D[A-Za-z0-9_.]*[Vv][Ii][Nn]=\)[^ ]*/\1REDACTED/g' \
+    -e 's/\(-D[A-Za-z0-9_.]*[Ii][Mm][Ss][Ii]=\)[^ ]*/\1REDACTED/g' > $OUT/pidin_ar.txt
 ls -l /mnt/ota /mnt/ota/* /var/dumps /tmp > $OUT/dumps_listing.txt 2>&1
 # The software update's own records, if the unit keeps any.
 ls -lR /mnt/ota/system/logs /net/rcc/tmp > $OUT/update_logs_listing.txt 2>&1
+# The cockpit's part number, as the software update names it (KI_3G0920791B,
+# the "KI_..." line of the update's device list). Only the KI_ names found in
+# the update's own files are written, with the file they came from, never the
+# files themselves: those can hold the car's VIN. Read only.
+{
+    ls -lR /net/rcc/mnt/efs-persist/SWDL /var/swdl /mnt/persist/var/swdl 2>&1 || :
+    echo "--- KI_ names"
+    for F in `find /net/rcc/mnt/efs-persist/SWDL /var/swdl /mnt/persist/var/swdl /net/rcc/tmp -type f 2>/dev/null` /tmp/version.txt /net/mmx/tmp/version.txt; do
+        if [ -f "$F" ]; then
+            awk -v f="$F" '{ s = $0; while (match(s, /KI_[0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]+/)) { k = substr(s, RSTART, RLENGTH); if (!(k in seen)) { seen[k] = 1; print k " " f }; s = substr(s, RSTART + RLENGTH) } }' "$F" 2>/dev/null || :
+        fi
+    done
+} > $OUT/cluster_part.txt 2>&1
+# The unit's boot mode ("normal" on a normal start), the restarts the green
+# menu's "Restart the cluster map now" made this boot, and any CLUSTERMAP_OFF
+# file (the emergency off). Read only.
+{
+    echo "boot mode: `cat /dev/ooc/startup 2>&1`"
+    echo "--- restarts this boot"
+    cat /tmp/clustermap_restarts 2>&1
+    echo "--- off files"
+    ls -l /fs/*/CLUSTERMAP_OFF 2>&1
+} > $OUT/boot_mode.txt 2>&1
 ls -l /lib/libEGL* /lib/libGLESv2* /usr/lib/libEGL* > $OUT/gl_libs.txt 2>&1
 grep -n "gal" /mnt/system/etc/eso/production/smartphone_integrator.json > $OUT/gal_config_lines.txt 2>&1
 sh $HERE/scripts/hook_status.sh > $OUT/status.txt 2>&1
@@ -137,7 +165,18 @@ cat $OUT/context_check.txt >> $OUT/dmdt_gs.txt 2>/dev/null
 # CarPlay map: the supervisor, its player, and harman-f's hook state.
 mkdir -p $OUT/carplay
 cp /tmp/carplay_cluster.log /tmp/stream-player-carplay.log /tmp/altscreen111.log /tmp/altscreen111.log.1 \
-   /tmp/mibr-carplay111.state /tmp/mibr-carplay111.heartbeat /tmp/mibr-alt111-gen2.status /tmp/clustermap-wheelzoom.log /tmp/clustermap-wheelkeys.log /tmp/clustermap-mediatext.log /tmp/clustermap-telkey.log /tmp/clustermap-carkey.log /tmp/clustermap-calllog.log /tmp/clustermap-heater.log /tmp/clustermap-gfxstate.log /tmp/aacoverart.log $OUT/carplay/ 2>/dev/null
+   /tmp/mibr-carplay111.state /tmp/mibr-carplay111.heartbeat /tmp/mibr-alt111-gen2.status \
+   /tmp/clustermap-wheelzoom.log /tmp/clustermap-wheelkeys.log /tmp/clustermap-mediatext.log \
+   /tmp/clustermap-telkey.log /tmp/clustermap-carkey.log /tmp/clustermap-calllog.log \
+   /tmp/clustermap-speedbadge.log /tmp/clustermap-speed.state /tmp/clustermap-speedbadge.place \
+   /tmp/clustermap-speedbadge.where $HERE/run_logs/speed_badge_places.txt \
+   /tmp/clustermap-aainput.log /tmp/clustermap-aatouch.log \
+   /tmp/clustermap-heater.log /tmp/clustermap-gfxstate.log /tmp/clustermap-cover.log \
+   /tmp/clustermap-rgd.log /tmp/aacoverart.log \
+   /dev/shmem/iap2.log /etc/mm/iap2.cfg \
+   /mnt/system/etc/scripts/startncm.sh /mnt/system/etc/scripts/stopncm.sh \
+   /mnt/system/etc/usblauncher_otg.lua /ramdisk/pps/device/usb_ctrl1 \
+   /mnt/app/armle/lib/dll/ipod-drvr-iap2.stock.so $OUT/carplay/ 2>/dev/null
 grep -n -e dio_manager -e libcarplay -e ALTSCREEN111 /mnt/system/etc/eso/production/smartphone_integrator.json > $OUT/carplay/config_lines.txt 2>&1
 grep -n carplay0 /mnt/system/etc/pf*.conf > $OUT/carplay/firewall_lines.txt 2>&1
 # CarPlay cover (#19, #62): the unit's iAP2 stack asks the iPhone for the

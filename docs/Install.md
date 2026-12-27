@@ -108,23 +108,29 @@ the card, and the `UNINSTALL` marker on the card removes everything.
 | 2. Install cluster map | The same installer as route 1 |
 | 3. Save logs to SD | For a problem report. Before rebooting: logs are in RAM |
 | 4. Uninstall and restore original state | Full revert |
-| ClusterMapPicture > 1, 2. Sharper map ON / OFF | `CLUSTERMAP_FULL_FRAME` without editing the card. Reboot after |
-| ClusterMapPicture > 3, 4. Sharpest map, 720p / 1080p | `CLUSTERMAP_720P` / `CLUSTERMAP_1080P`: the cockpit window's own pixels 1:1. Only on a window larger than 800×480; 1080p needs the hardware decoder. Sharper map ON or OFF goes back. Reboot after |
-| ClusterMapPicture > 5, 6, 7. Map always light / always dark / follows the headlights | `GAL_SECONDARY_UI_THEME`. Google Maps; Waze stays dark. Reboot after |
-| ClusterMapOptions > 1, 2. Hardware decoder ON / OFF | `GAL_PLAYER_DECODER`. From the next phone connection |
-| ClusterMapOptions > 3, 4. Keep the phone's map ON / OFF | `GAL_PLAYER_REASSERT`, for "phone map for a moment, then the car's map". From the next phone connection |
-| ClusterMapOptions > 5, 6. Cluster map OFF / ON | `GAL_DUALSCREEN_ENABLE`, for a wireless adapter that stops working with the map. Nothing is removed. Reboot after |
+| 5. Restart the unit | The whole unit, as holding the power button does. Save the logs first (3): a restart clears them. Not while M.I.B. or an install is busy |
+| ClusterMapAndroidAuto > 1, 2. Android Auto map ON / OFF | `GAL_DUALSCREEN_ENABLE`, for a wireless adapter that stops working with the map. Nothing is removed. Reconnect the phone |
+| ClusterMapAndroidAuto > 3, 4, 5. Follows the headlights / always light / always dark | `GAL_SECONDARY_UI_THEME`. Google Maps; older Waze stays dark. Reconnect the phone |
+| ClusterMapAndroidAuto > 6, 7, 8, 9. Picture: standard, sharper, 720p, 1080p | `CLUSTERMAP_FULL_FRAME`, `CLUSTERMAP_720P`, `CLUSTERMAP_1080P`. 720p and 1080p show the cockpit window's own pixels 1:1, only on a window larger than 800×480; 1080p needs the hardware decoder. Reconnect the phone |
+| ClusterMapAndroidAuto > 10, 11. Hardware decoder ON / OFF | `GAL_PLAYER_DECODER`. Reconnect the phone |
+| ClusterMapAndroidAuto > 12, 13. Keep the phone's map ON / OFF | `GAL_PLAYER_REASSERT`, for "phone map for a moment, then the car's map". Reconnect the phone |
+| ClusterMapAndroidAuto > 14. Restart the Android Auto map now | Android Auto drops and comes back in about 10 seconds (test, at most 3 times per boot) |
+| ClusterMapAndroidAuto > 15, 16, 17. Map insets for the Classic / Large / Sport view | Only with [insets per view](Settings.md#2-android-auto-map-size-and-position) set |
+| ClusterMapCarPlay > 1, 2. CarPlay map ON / OFF | `CLUSTERMAP_CARPLAY`. Installs again from the card, then reboot |
+| ClusterMapCarPlay > 3 to 9. What CarPlay shows, and where its turn card goes | `CLUSTERMAP_CARPLAY_VIEW`, `CLUSTERMAP_CARPLAY_CARD_POSITION`. Installs again from the card, then reboot |
+| ClusterMapCarPlay > 10, 11. Keep the map during a route ON / OFF | `CLUSTERMAP_CARPLAY_HIDE_NAV`. Installs again from the card, then reboot |
 | ClusterMapSupport > 1. Collect files for porting (quick) | About 2.5 MB, read only |
 | ClusterMapSupport > 2. Collect for porting, with Java image (55 MB, slow) | Only for a turn-arrows port |
 | ClusterMapSupport > 3. Switch to turn-by-turn arrows instead (no map) | Removes the map, installs the arrows. Install switches back |
 | ClusterMapSupport > 4. Hardware decoder check | Decodes a one-second test clip with the unit's own decoder and compares every picture with the reference. Says `usable` or `not usable`; changes nothing |
 | ClusterMapSupport > 5, 6. Performance figures in the log ON / OFF | `GAL_PLAYER_STATS`, when a report is about speed |
+| ClusterMapSupport > 7, 8. Settings page on the screen ON / OFF | [The settings page](SettingsPage.md) (test). Reboot after |
 
 A switch changes the unit's copy of the settings, and the next install from a
 card keeps the choice unless the card's `gal_dualscreen.conf` sets that line
-itself. Settings that add or remove files on the unit (turn info, music info,
-NavActiveIgnore, the CarPlay map) are not in the menu: change them on the card
-and install.
+itself. Turn info and music info are not in the menu: change them on the card
+and install. The [settings page](SettingsPage.md) has more than this menu:
+map size, insets, CarPlay size and the route map, all without the card.
 
 The status check says `supported: yes (tested firmware)`, `yes (UNTESTED
 firmware ...)` (it may work; please report the result) or `NO` (stop; nothing
@@ -255,7 +261,8 @@ on `auto` follows it without editing anything.
 | SEAT Leon Cupra, large-dials layout (small window between the dials) | 93 | `140,127,250,250` | PerryFabregas, #211 (theme must stay 0; the arrival card no longer fits) |
 | VW 12.3 in Passat B8 (`K4525`) | 145 | `56,73,127,127` | d4nt387, #8 |
 | VW 12.3 in Tiguan (`K4525`) | 145 | `56,120,127,127` | totocastellano-cmd, #27 |
-| VW Tiguan / Tiguan Allspace (`P4521`), 1010×376 cockpit, full frame, *auto* for VW 1010×376 since v1.2.7 | 115 | `102,52,127,127` | brzeskibartosz, #95 (turn card showing; ETA card not yet) |
+| VW Tiguan / Tiguan Allspace (`P4521`), 1010×376 cockpit, full frame, *auto* for VW 1010×376 (these values from v1.2.24) | 95 | `110,128,141,141` | kindjoSB, Justfyn, #331 (turn and ETA cards in Google Maps, Waze and Sygic; first values brzeskibartosz's, #95) |
+| VW Tiguan Allspace (`P4521`), 1010×376, with a gap above the top card | 90 | `120,128,141,141` | svenk87, #331 |
 | Skoda 1010×376 (`P4526`), *auto* | 125 | `40,127,127,127` | raskrivuska, #15 |
 | Skoda Superb 3 (`P4526`), 720p | 120 | `30,40,318,318`; Large view `40,80,40,40` | Spidmax, #224 (big left/right insets put Google's card on top) |
 | Skoda Kodiaq (`P4526`), 720p | auto | `40,40,318,318`; Large `40,50,40,40`; Sport `40,40,245,245` | pepsonEL, #224 |

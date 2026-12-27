@@ -6,6 +6,7 @@ public final class Texts {
         switch (id) {
             case 190002: return " ";
             case 190004: return "%1";
+            case 190233: return "%1";
             case 190961: return "Media";
             case 190962: return "Track: %1";
             case 190963: return "Artist: %1";
@@ -17,7 +18,10 @@ public final class Texts {
         }
     }
     public static String format(int id, int[] replacements) {
-        String t = text(id);
+        return replace(text(id), replacements);
+    }
+    public static String replace(String t, int[] replacements) {
+        if (t == null) return null;
         String r = replacements == null || replacements.length == 0 ? "" : de.audi.tghu.fwhmi.FwHMI.label(replacements[0]);
         int p = t.indexOf("%1");
         return p < 0 ? t : t.substring(0, p) + r + t.substring(p + 2);

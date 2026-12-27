@@ -106,8 +106,10 @@ The unit's shell is **pdksh 5.2.14** and its toolbox is small. Read
 - `grep` takes `\|` as plain text: use `grep -e A -e B`.
 - The installer runs under `set -eu`. Never end a block (if, case arm, loop,
   `{ }`) with `A && B`; no `! cmd` as a statement; `${1+"$@"}` instead of
-  `"$@"`; `echo` expands backslashes (`unit_shell_lint.py` E1-E7).
-- `/tmp` is RAM (`/dev/shmem`): files only, no `mkdir`, no `rename`.
+  `"$@"`; `echo` expands backslashes (`unit_shell_lint.py` E1-E8; E8: no function named like a shell alias, such as `stop` or `type`).
+  The linter and `check_scripts.py` are the same file in mib-settings: change both.
+- `/tmp` is RAM (`/dev/shmem`): files only, no `mkdir`, no `rename`, in
+  scripts and in C alike: write a file in place (guard 21, #169).
 - `df` output differs between units, and a read-only image inside
   `/mnt/app/eso/lib` shows as 100 % full: pick a `df` line by its mount
   point (`free_kb` in `scripts/lib_app_mount.sh`), never by position.
@@ -138,7 +140,9 @@ in a pull request; don't change a guard to make it pass otherwise.
 Logs get attached to public issues. No addresses, road names, routes,
 caller names or full phone numbers (log "given" and the last 3 digits), no
 VINs. Never commit run logs, state files, porting folders or photos with a
-VIN.
+VIN. Anything Save logs copies from the unit that can carry the VIN or the
+SIM's IMSI is blanked as it is collected: the Java start-up line in
+`pidin ar` has both (`-DmyAudi.VIN=`, `-DmyAudi.IMSI=`; guard 18).
 
 ### 7. Off by default; on for a train once a second car has run it
 
@@ -146,7 +150,14 @@ A new feature ships **off** (its line commented out in
 `config/gal_dualscreen.conf`), however well it works on your car. When a
 second car on the same firmware train has run it, it can become that
 train's default through a word in `config/profiles.conf`. A change for one
-car must not change anything for the others (guard 4).
+car must not change anything for the others (guard 4). The words that change
+a default (`hwdecode`, `hd1080`, `aacover`, `makewindow`) are pinned to their
+trains in `tests/regression_guards.sh`: adding a train to one needs that
+train's car test.
+
+The on-screen settings page (mib-settings, its own repository) goes on only from
+its green menu switch, never from an install or update (guard 19). Change it in
+that repository; here only the pinned build moves (`thirdparty/mib-settings/PINS`).
 
 ### 8. Java add-ons
 
@@ -185,6 +196,8 @@ car must not change anything for the others (guard 4).
 - A new feature gets a row on [Features](docs/Features.md) with an
   `<a id>` anchor. Don't rename an existing anchor: replies link to them
   (guard 15, `docs/anchors.txt`).
+- A new switch, setting or menu screen is also on [Settings](docs/Settings.md)
+  in the same pull request (rule 20).
 
 ### 11. Stacked pull requests
 
@@ -192,6 +205,105 @@ If one pull request builds on another, base it on that one (one line:
 A, then B on A, then C on B), not side by side on the same base. Two that
 change the same lists from one base can't both be merged without
 hand-merging your code.
+
+### 12. Video sizes are even
+
+Every frame size offered to a phone (the Android Auto frame, CarPlay's
+display) is even in both directions; the safe area inside it may be odd. An odd one, such as the Audi
+1440x455 window offered as it is, made the iPhone end every CarPlay session
+before the first picture (#157, #277, #301). The installer rounds CarPlay's
+frame down to even sizes; a guard keeps it that way.
+
+### 13. Train lines without the re-release suffix (guard 16)
+
+A `train` line in `config/profiles.conf` matches any unit train that
+contains it. Write `MHI2_CN_AU57x_K1006`, not `MHI2_CN_AU57x_K1006_2`: the
+same firmware reports itself with and without `_2`, and a line with the
+suffix missed the units without it (#279).
+
+### 14. The third-party jars stay in git
+
+`thirdparty/` holds licensed jars from other projects (VCAndroidAuto and
+its music and turns builds, NavActiveIgnore): every release ships them, and
+without them Android Auto has no cockpit interface. Rule 9 is about files
+taken from the car's firmware and about build output, not these. Don't
+delete them or add `*.jar` to `.gitignore`. `build_local.sh` and
+`tools/verify_release.py` stop when one is missing.
+
+### 15. Work that must run in every mode (guard 17)
+
+With focus control on (the default) the hook's ACK thread is never started.
+Anything every setup needs, such as the view poll behind the view button
+and the green menu, must also run where every mode passes: in
+`routeMessage`, rate-limited. v1.2.21 moved the view poll to the ACK thread
+only, and views stopped switching (#253).
+
+### 17. A refused picture never flips the cockpit to the stock map and back (guard 20)
+
+When the unit's decoder refuses a picture (`GAL_PLAYER_NVSS_SURVIVE`,
+#169), the player keeps the last picture and waits for the next keyframe.
+If it gives up, it switches to the stock map once and that map stays: it
+never shows the stock map for a moment and comes back, which would be
+jarring while driving. The setting stays off by default until car logs show
+it working. The decision logic lives in `player/nvss_refused.h`, and
+`tests/nvss_refused_test.c` tests it against the phones' keyframe patterns
+from testers' logs. Change the two together. The same goes for
+`GAL_PLAYER_NVSS_SPLIT` (`player/nvss_split.h`, `tests/nvss_split_test.c`):
+every piece must fit the decoder's 512,000-byte input buffer.
+
+### 18. Every log event has a meaning (tests/log_dictionary_test.sh)
+
+A new `event=...` line in `src/` needs a row in `docs/log_meanings.tsv`
+(meaning, what to check), and `docs/Logs.md` is regenerated with
+`python3 tools/log_dictionary.py`. The build refuses otherwise. Agents and
+helpers read owners' logs with that page, so keep the check column practical.
+
+### 19. Say when a setting counts, as the logs show it
+
+A green-menu switch (`menu_switch.sh` WHEN) or a settings-page row (`apply`)
+names the moment the program that reads it reads it again. The hook and the
+player read `gal_dualscreen.conf` at every phone connection (a new gal per
+connection), so their settings are `phone` / `connect`, not "reboot". Only a
+value read by a program that runs the whole time (CarPlay, the HMI) or by the
+unit's launcher (`smartphone_integrator.json`) needs a reboot. Check it in a
+car log before choosing. FAQ: [no-reboot](docs/FAQ.md#no-reboot).
+
+### 20. The green menu, the settings page and the docs list the same things (guard 22)
+
+What an owner can switch in one place must be findable in the others.
+`python3 -I tools/menu_docs_check.py` checks the first line below; a card build
+with the settings page checks the rest.
+
+- Every green-menu switch and every `ClusterMap...` screen is on
+  [Settings](docs/Settings.md).
+- Every switch and button is also on the [settings page](docs/SettingsPage.md)
+  (`apps/mib-cluster-map.msd` in
+  [mib2h-settings](https://github.com/mib2h/mib2h-settings)), or in
+  `GREEN_ONLY` in the check with the reason. If you don't have that repo, say
+  so in the pull request and we add the row.
+- Android Auto and CarPlay are equals, in the menu and on the page: a setting of
+  one goes in its own group, and neither has a place the other lacks.
+- Every row on the page works from the page: no grey rows, no card. If a line in
+  the settings file isn't enough, add the key to `scripts/apply_setting.sh` (the
+  row's `writer`) and to step 4c of `tests/unit_sim/scenarios.sh`.
+- A row that only works on some units says so (`only`, `needs`), and a new
+  `needs` word is written by the installer (`CLUSTERMAP_HAS`).
+
+### 21. Say what differed between firmwares
+
+If a class, id, file, command or screen turned out to be different (or the
+same) on another firmware than you expected, write it in the pull request:
+which trains, what differed, how you noticed. We keep these in our firmware
+notes, so the next port starts with the answer. Names and numbers only, no
+firmware files or code from them (rule 9).
+
+### 22. A new train is on the supported cars page (guard 23)
+
+[Supported cars](docs/SupportedCars.md) is written by a tool. When you add a
+train to `config/profiles.conf`, or an owner confirms one, change its line in
+`docs/supported_cars.tsv` and run `python3 -I tools/supported_cars.py`. Don't
+edit the page itself. Add the train to the lists in
+`.github/ISSUE_TEMPLATE/1-problem.yml` and `4-works.yml` too.
 
 ## Port your own car
 

@@ -24,6 +24,17 @@ VALIDATOR_LD_LIBRARY_PATH=/proc/boot:/lib:/lib/dll:/usr/lib:/mnt/app/root/lib-ta
 BACKUP_DIR="$CARD_ROOT/backups"
 ORIGINAL="$BACKUP_DIR/smartphone_integrator.json.original"
 LOG_DIR="$CARD_ROOT/logs"
+# CLUSTERMAP_ON_UNIT=1: run from the unit's own copy of this package
+# (gal_dualscreen/pkg, below) by scripts/apply_setting.sh, for a setting
+# changed on the settings page. No card: the working files go to /tmp (plain
+# files only, it has no folders and no rename), and the settings are the last
+# card's with every saved choice on top.
+ON_UNIT=${CLUSTERMAP_ON_UNIT:-0}
+if [ "$ON_UNIT" = 1 ]; then
+    BACKUP_DIR=/tmp
+    ORIGINAL=/tmp/smartphone_integrator.json.original
+    LOG_DIR=/tmp
+fi
 DPI=140
 DEBUG=0
 SECOND_SINK=1
@@ -75,12 +86,13 @@ else
 fi
 
 if [ ! -r "$CARD_ROOT/scripts/lib_unit.sh" ] || [ ! -r "$PROFILES" ] || \
-   [ ! -r "$CARD_ROOT/scripts/lib_cluster_frame.sh" ]; then
-    echo "ERROR: scripts/lib_unit.sh, lib_cluster_frame.sh or profiles.conf not found in $CARD_ROOT" >&2
+   [ ! -r "$CARD_ROOT/scripts/lib_cluster_frame.sh" ] || [ ! -r "$CARD_ROOT/scripts/lib_carplay_view.sh" ]; then
+    echo "ERROR: scripts/lib_unit.sh, lib_cluster_frame.sh, lib_carplay_view.sh or profiles.conf not found in $CARD_ROOT" >&2
     exit 1
 fi
 . "$CARD_ROOT/scripts/lib_unit.sh"
 . "$CARD_ROOT/scripts/lib_cluster_frame.sh"
+. "$CARD_ROOT/scripts/lib_carplay_view.sh"
 
 finish()
 {
@@ -282,7 +294,9 @@ LD_LIBRARY_PATH="$VALIDATOR_LD_LIBRARY_PATH" "$JSONLINT" --file "$TARGET_CONFIG"
     exit 1
 }
 
-mkdir -p "$BACKUP_DIR" "$LOG_DIR" || {
+# On the unit both are /tmp, a link to shared memory: mkdir -p fails there with
+# "File exists" (car, 2026-12-24), so only a folder that is missing is made.
+{ [ -d "$BACKUP_DIR" ] || mkdir -p "$BACKUP_DIR"; } && { [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR"; } || {
     echo "Cannot create $BACKUP_DIR / $LOG_DIR under $CARD_ROOT" >&2
     exit 1
 }
@@ -323,6 +337,7 @@ for F in "$CARD_ROOT/libgal_hook.so":"$PRELOAD_WRITE_DIR/libgal_hook.so" \
          "$CARD_ROOT/lib/libdmdt_flush.so":"$APP_MOUNT/eso/lib/libdmdt_flush.so" \
          "$CARD_ROOT/carplay/libcarplay_cluster.so":"$PRELOAD_WRITE_DIR/libcarplay_cluster.so" \
          "$CARD_ROOT/carplay/carplay_cluster.sh":"$PRELOAD_WRITE_DIR/carplay_cluster.sh" \
+         "$CARD_ROOT/carplay/carplay_cover":"$PRELOAD_WRITE_DIR/carplay_cover" \
          "$CARD_ROOT/gal_dualscreen.conf":"$PRELOAD_WRITE_DIR/gal_dualscreen.conf" \
          "$PROFILES":"$PRELOAD_WRITE_DIR/profiles.conf" \
          "$APP_MOUNT/eso/hmi/lsd/lsd.sh":"" ; do
@@ -332,6 +347,20 @@ for F in "$CARD_ROOT"/carplay/*.jar "$CARD_ROOT"/thirdparty/*/*.jar; do
     [ -r "$F" ] || continue
     APP_SIZES="$APP_SIZES `file_size "$F"`:`file_size "$APP_MOUNT/eso/hmi/lsd/jars/${F##*/}"`"
 done
+# The unit's own copy of this package (UNIT_PKG, below), for the settings page.
+UNIT_PKG="$PRELOAD_WRITE_DIR/pkg"
+unit_pkg_files()
+{
+    ( cd "$CARD_ROOT" && for F in enable_hook.sh lsd_jar.sh turn_by_turn.sh profiles.conf profile_check \
+          libgal_hook.so stream-player lib/* carplay/* thirdparty/* scripts/*; do
+        if [ -f "$F" ]; then echo "$F"; fi
+    done )
+}
+if [ "$ON_UNIT" != 1 ]; then
+    for F in `unit_pkg_files`; do
+        APP_SIZES="$APP_SIZES `file_size "$CARD_ROOT/$F"`:`file_size "$UNIT_PKG/$F"`"
+    done
+fi
 APP_NEED_KB=`echo "$APP_SIZES" | awk '{ for (i = 1; i <= NF; i++) { split($i, f, ":"); n += f[1]; o += f[2]; if (f[1] + 0 > m) m = f[1] + 0 } }
     END { d = n - o; if (d < 0) d = 0; print int((d + m) / 1024 + 1024) }'`
 SYS_NEED_KB=`file_size "$TARGET_CONFIG" | awk '{ print int(($1 / 1024 + 1) * 3 + 64) }'`
@@ -524,6 +553,12 @@ cp "$CARD_ROOT/scripts/window_fix.sh" "$PRELOAD_WRITE_DIR/window_fix.sh" 2>/dev/
 chmod 755 "$PRELOAD_WRITE_DIR/window_fix.sh" 2>/dev/null || true
 cp "$CARD_ROOT/scripts/lib_cluster_frame.sh" "$PRELOAD_WRITE_DIR/lib_cluster_frame.sh" 2>/dev/null || true
 chmod 644 "$PRELOAD_WRITE_DIR/lib_cluster_frame.sh" 2>/dev/null || true
+# The settings page runs these from the unit, card or not: the picture choice
+# (full_frame.sh as its writer, with the two libraries it sources) and
+# "Restart the cluster map now". The uninstaller removes this whole folder.
+for f in full_frame.sh lib_app_mount.sh soft_restart.sh; do
+    cp "$CARD_ROOT/scripts/$f" "$PRELOAD_WRITE_DIR/$f" 2>/dev/null && chmod 755 "$PRELOAD_WRITE_DIR/$f" 2>/dev/null || true
+done
 
 TRAIN=unknown
 for f in /net/rcc/dev/shmem/version.txt /dev/shmem/version.txt; do
@@ -558,16 +593,35 @@ PKG_SAVED="$PRELOAD_WRITE_DIR/package_version.txt"
 PKG_NOW=`head -1 "$CARD_ROOT/scripts/package_version.txt" 2>/dev/null || :`
 PKG_LAST=`head -1 "$PKG_SAVED" 2>/dev/null || :`
 CARD_SAVED_NEW=
-if [ -r "$CARD_ROOT/gal_dualscreen.conf" ]; then
-    if awk '{ sub(/\r$/, ""); print }' "$CARD_ROOT/gal_dualscreen.conf" > "$CONF_COPY.card" 2>/dev/null &&
+CARD_CONF="$CARD_ROOT/gal_dualscreen.conf"
+if [ "$ON_UNIT" = 1 ]; then
+    CARD_CONF="$CARD_LAST"
+    if [ ! -r "$CARD_CONF" ]; then CARD_CONF="$CONF_DEFAULT"; fi
+fi
+if [ -r "$CARD_CONF" ]; then
+    if awk '{ sub(/\r$/, ""); print }' "$CARD_CONF" > "$CONF_COPY.card" 2>/dev/null &&
        [ -s "$CONF_COPY.card" ]; then
         :
     else
-        cp "$CARD_ROOT/gal_dualscreen.conf" "$CONF_COPY.card" 2>/dev/null || true
+        cp "$CARD_CONF" "$CONF_COPY.card" 2>/dev/null || true
     fi
     KEEP_SETTINGS=`sed -n 's/^CLUSTERMAP_KEEP_SETTINGS=\([01]\)[ 	]*$/\1/p' "$CONF_COPY.card" 2>/dev/null | tail -1`
     KEEP_FROM=
-    if [ "$KEEP_SETTINGS" != 0 ] && [ -r "$CONF_DEFAULT" ] && [ -r "$CARD_ROOT/scripts/lib_keep_settings.sh" ] &&
+    KEEP_BASE="$CONF_DEFAULT"
+    if [ "$ON_UNIT" = 1 ]; then
+        # Every saved choice counts, also over a line the card had changed:
+        # it is newer than the card.
+        KEEP_SETTINGS=1
+        KEEP_BASE=/tmp/clustermap_keep_base.conf
+        if [ ! -r "$CARD_ROOT/scripts/lib_keep_settings.sh" ] || ! cp "$CONF_COPY.card" "$KEEP_BASE" 2>/dev/null; then
+            echo "Could not read the saved settings; nothing was applied." >&2
+            exit 1
+        fi
+        . "$CARD_ROOT/scripts/lib_keep_settings.sh"
+        if [ -r "$OWNER_SAVED" ]; then
+            cp "$OWNER_SAVED" /tmp/clustermap_owner_prev.conf 2>/dev/null && KEEP_FROM=saved || :
+        fi
+    elif [ "$KEEP_SETTINGS" != 0 ] && [ -r "$CONF_DEFAULT" ] && [ -r "$CARD_ROOT/scripts/lib_keep_settings.sh" ] &&
        [ -r "$OWNER_SAVED" ]; then
         . "$CARD_ROOT/scripts/lib_keep_settings.sh"
         if [ -n "$PKG_NOW" ] && [ "$PKG_NOW" = "$PKG_LAST" ] && [ -r "$CARD_LAST" ]; then
@@ -584,12 +638,14 @@ if [ -r "$CARD_ROOT/gal_dualscreen.conf" ]; then
     fi
     # The card's file as it is now, for the comparison at the next install.
     # Moved into place only when this install has finished.
-    cp "$CONF_COPY.card" "$CARD_LAST.new" 2>/dev/null && CARD_SAVED_NEW=1
-    mv "$CONF_COPY.card" "$CONF_COPY" 2>/dev/null || cp "$CARD_ROOT/gal_dualscreen.conf" "$CONF_COPY" 2>/dev/null || true
+    if [ "$ON_UNIT" != 1 ]; then
+        if cp "$CONF_COPY.card" "$CARD_LAST.new" 2>/dev/null; then CARD_SAVED_NEW=1; fi
+    fi
+    mv "$CONF_COPY.card" "$CONF_COPY" 2>/dev/null || cp "$CARD_CONF" "$CONF_COPY" 2>/dev/null || true
     chmod 644 "$CONF_COPY" 2>/dev/null || true
     echo "Installed settings copy: $CONF_COPY"
     if [ -n "$KEEP_FROM" ]; then
-        KEPT=`keep_apply "$CONF_COPY" /tmp/clustermap_owner_prev.conf "$CONF_DEFAULT"` || {
+        KEPT=`keep_apply "$CONF_COPY" /tmp/clustermap_owner_prev.conf "$KEEP_BASE"` || {
             KEPT=; echo "WARNING: could not carry over your previous settings; using the card's as they are." >&2; }
         if [ -n "$KEPT" ]; then
             echo "Kept from your previous install (change them on the card to override, or CLUSTERMAP_KEEP_SETTINGS=0 for a clean install):"
@@ -598,9 +654,10 @@ if [ -r "$CARD_ROOT/gal_dualscreen.conf" ]; then
     elif [ "$KEEP_SETTINGS" = 0 ]; then
         echo "CLUSTERMAP_KEEP_SETTINGS=0: installed the card's settings only."
     fi
-    rm -f /tmp/clustermap_owner_prev.conf 2>/dev/null
+    rm -f /tmp/clustermap_owner_prev.conf /tmp/clustermap_keep_base.conf 2>/dev/null
     # The owner's lines for the next install, before this installer adds its own.
-    if [ -r "$CONF_DEFAULT" ] && [ -r "$CARD_ROOT/scripts/lib_keep_settings.sh" ]; then
+    # Not on the unit's own run: there they are the source.
+    if [ "$ON_UNIT" != 1 ] && [ -r "$CONF_DEFAULT" ] && [ -r "$CARD_ROOT/scripts/lib_keep_settings.sh" ]; then
         . "$CARD_ROOT/scripts/lib_keep_settings.sh"
         keep_owner_lines "$CONF_COPY" "$CONF_DEFAULT" > "$OWNER_SAVED.new" 2>/dev/null &&
             mv "$OWNER_SAVED.new" "$OWNER_SAVED" 2>/dev/null || rm -f "$OWNER_SAVED.new" 2>/dev/null
@@ -682,16 +739,34 @@ MAP_SIZE=`( cd /eso && LD_PRELOAD="$PRELOAD_WRITE_DIR/libdmdt_flush.so" \
     $1 == 33 {
         for (i = 2; i < NF; i++) if ($i == "x") { print $(i - 1) "x" $(i + 1); exit }
     }'`
-# A GAL_PLAYER_WINDOW line in the card's settings is used only when the
-# display manager does not list the window (#19: a SEAT that never reported
-# its 1010x376, with its own map on the cockpit at every install).
+# A GAL_PLAYER_WINDOW line in the card's settings wins over the display
+# manager: the owner set it (#19: a SEAT that never reported its 1010x376;
+# #290: a Q7 K0730 whose window 33 is listed as 1440x455, odd, where the make
+# line's even 1440x454 fills the cockpit). On a train whose "train" line says makewindow,
+# the profile's "make" window wins over the display manager too (K0730).
+MAP_DM=$MAP_SIZE
 MAP_SET=`sed -n 's/^GAL_PLAYER_WINDOW=\([0-9]*x[0-9]*\)[ 	]*$/\1/p' \
     "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
 MAP_FROM="display manager"
 MAP_GUESSED=
-if [ -z "$MAP_SIZE" ] && [ -n "$MAP_SET" ]; then
+if [ -n "$MAP_SET" ]; then
     MAP_SIZE=$MAP_SET
     MAP_FROM="GAL_PLAYER_WINDOW in gal_dualscreen.conf"
+elif [ -n "$CAR_WINDOW" ] && train_has "$PROFILES" "$TRAIN" makewindow; then
+    MAP_SIZE=$CAR_WINDOW
+    MAP_FROM="usual size on $TRAIN (profiles.conf)"
+fi
+if [ -n "$MAP_DM" ] && [ "$MAP_DM" != "$MAP_SIZE" ]; then
+    echo "  (the display manager lists window 33 as $MAP_DM)"
+fi
+# A size chosen on purpose (the owner's GAL_PLAYER_WINDOW, or a makewindow
+# train) is kept: the player otherwise "corrects" it to the window it finds
+# at start (window_fix.sh), which on a Q7 K0730 put 1440x542 back after
+# every install (#290). window_keep holds the size; it goes with the folder
+# at uninstall.
+rm -f "$PRELOAD_WRITE_DIR/window_keep" 2>/dev/null || true
+if [ -n "$MAP_SET" ] || { [ -n "$CAR_WINDOW" ] && [ "$MAP_SIZE" = "$CAR_WINDOW" ] && train_has "$PROFILES" "$TRAIN" makewindow; }; then
+    echo "$MAP_SIZE" > "$PRELOAD_WRITE_DIR/window_keep" 2>/dev/null || true
 fi
 # The window the player found on this cockpit at an earlier start
 # (window_fix.sh saves it; #95: a Tiguan's 1010x376 never listed at install).
@@ -794,6 +869,50 @@ if ! frame_write_conf "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" \
     HD720=0
     HD1080=0
     frame_geometry "$MAP_W" "$MAP_H" 0 0 0
+fi
+# The settings page's picture choice: the current one, and the ones this car
+# can use (CLUSTERMAP_PICTURE_FITS; the page offers only those). std always;
+# full when the window is wider than 5:3; 720p/1080p when the window is larger
+# than 800x480 and fits; 1080p only with the hardware decoder (hw set, or auto
+# on a train with hwdecode), as full_frame.sh asks.
+PIC=std
+if [ "$FULL_FRAME" = 1 ]; then PIC=full; fi
+if [ "$HD720" = 1 ]; then PIC=720p; fi
+if [ "$HD1080" = 1 ]; then PIC=1080p; fi
+PIC_FITS=std
+if frame_full_ok "$MAP_W" "$MAP_H"; then PIC_FITS="$PIC_FITS full"; fi
+if frame_hd_ok "$MAP_W" "$MAP_H" 1280 720; then PIC_FITS="$PIC_FITS 720p"; fi
+PIC_DEC=`sed -n 's/^GAL_PLAYER_DECODER=\([a-z]*\)[ 	]*$/\1/p' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | head -1`
+if [ "$PIC_DEC" = auto ] && train_has "$PROFILES" "$TRAIN" hwdecode; then PIC_DEC=hw; fi
+if [ "$PIC_DEC" = hw ] && frame_hd_ok "$MAP_W" "$MAP_H" 1920 1080; then PIC_FITS="$PIC_FITS 1080p"; fi
+# What this unit has, for the settings page: it hides the rows that can't work
+# here (CLUSTERMAP_HAS, "needs" in mib-settings' mib-cluster-map.msd).
+#   hwdecode  the unit's decoder is known to work on this train, or is set
+#   arrows    the turn-arrows jar works on this train
+#   carplay   this unit's CarPlay library is one the map knows (also when the
+#             owner switched the CarPlay map off: the row must stay)
+#   insets    insets per cockpit view are set
+#   routefix  NavActiveIgnore can be added and taken out here (worked out below)
+#   ownjava   this unit takes the own features' jars (the speed over the map,
+#             the touchpad cursor, the soft keys); worked out with them below
+HAS=
+if [ "$PIC_DEC" = hw ] || train_has "$PROFILES" "$TRAIN" hwdecode; then HAS="$HAS hwdecode"; fi
+if train_has "$PROFILES" "$TRAIN" arrows; then HAS="$HAS arrows"; fi
+if [ "$AIRPLAY_ALLOWED" -eq 1 ]; then HAS="$HAS carplay"; fi
+if grep '^GAL_SECONDARY_LARGE_INSETS=[0-9]' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" >/dev/null 2>&1 ||
+   grep '^GAL_SECONDARY_SPORT_INSETS=[0-9]' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" >/dev/null 2>&1; then
+    HAS="$HAS insets"
+fi
+HAS=${HAS# }
+if sed -e '/^[ 	]*CLUSTERMAP_PICTURE[ 	]*=/d' -e '/^[ 	]*CLUSTERMAP_PICTURE_FITS[ 	]*=/d' \
+        -e '/^[ 	]*CLUSTERMAP_HAS[ 	]*=/d' \
+        "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" > "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" 2>/dev/null &&
+   { echo "CLUSTERMAP_PICTURE=$PIC"; echo "CLUSTERMAP_PICTURE_FITS=$PIC_FITS"
+     echo "CLUSTERMAP_HAS=$HAS"; } >> "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" &&
+   mv "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" "$PRELOAD_WRITE_DIR/gal_dualscreen.conf"; then
+    echo "Picture sizes this car can use (settings page): $PIC_FITS; now $PIC."
+else
+    rm -f "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" 2>/dev/null
 fi
 # A frame step saved by the player's HD recovery (#169) belongs to the old
 # settings: a fresh install starts again at the frame chosen above.
@@ -1041,6 +1160,7 @@ else
         chmod 755 "$PRELOAD_WRITE_DIR/libcarplay_cluster.so.new" "$PRELOAD_WRITE_DIR/carplay_cluster.sh" && \
         mv "$PRELOAD_WRITE_DIR/libcarplay_cluster.so.new" "$PRELOAD_WRITE_DIR/libcarplay_cluster.so" && CARPLAY_OK=1
     if [ "$CARPLAY_OK" -eq 1 ]; then
+        echo "${CARD_ROOT%/*}" > "$PRELOAD_WRITE_DIR/carplay_sd_root"
         echo "Installed the CarPlay map files to: $PRELOAD_WRITE_DIR"
         if [ "$AIRPLAY_BY_TRAIN" -eq 1 ]; then
             echo "CarPlay map: this unit's CarPlay library ($AIRPLAY_NOW bytes) is car-tested on $TRAIN."
@@ -1076,6 +1196,17 @@ fi
 # much larger, at the same pixel density, and the player shrinks it into the
 # window. More map, smaller everything, at a cost in decoding time: the
 # player decodes in software (#19). It replaces CLUSTERMAP_CARPLAY_SCALE.
+#
+# Trains with the "cpframe130" word (profiles.conf) get 130 and the insets
+# measured with it, in a 1010x376 window, until the owner sets any of the four
+# (CLUSTERMAP_CARPLAY_INSETS_PX counts too: its pixels are the owner's picture).
+CP_DEFAULT=0
+if [ "${MAP_W}x$MAP_H" = 1010x376 ] && train_has "$PROFILES" "$TRAIN" cpframe130 &&
+   [ -z "`sed -n -e '/^CLUSTERMAP_CARPLAY_SCALE=/p' -e '/^CLUSTERMAP_CARPLAY_FRAME_SCALE=/p' \
+        -e '/^CLUSTERMAP_CARPLAY_INSETS=/p' -e '/^CLUSTERMAP_CARPLAY_INSETS_PX=/p' \
+        "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null`" ]; then
+    CP_DEFAULT=1
+fi
 CP_SCALE=`sed -n 's/^CLUSTERMAP_CARPLAY_SCALE=\([0-9]*\)[ 	]*$/\1/p' \
     "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
 case "$CP_SCALE" in
@@ -1088,6 +1219,7 @@ CP_FRAME=`sed -n 's/^CLUSTERMAP_CARPLAY_FRAME_SCALE=\([0-9]*\)[ 	]*$/\1/p' \
 case "$CP_FRAME" in
     '') CP_FRAME=100 ;;
 esac
+if [ "$CP_DEFAULT" -eq 1 ]; then CP_FRAME=130; fi
 [ "$CP_FRAME" -gt 200 ] && CP_FRAME=200
 CP_W=$MAP_W; CP_H=$MAP_H
 # Even sizes: H.264 frames are encoded in 2x2 chroma blocks.
@@ -1095,6 +1227,18 @@ if [ "$CP_FRAME" -gt 100 ]; then
     CP_SCALE=$CP_FRAME
     CP_W=`expr $MAP_W \* $CP_FRAME / 200 \* 2`
     CP_H=`expr $MAP_H \* $CP_FRAME / 200 \* 2`
+fi
+# The window itself can be odd (the Audi 1440x455): the iPhone ends every
+# session about 80 ms after it is offered an odd-sized display, before any
+# picture (Q2 P3243 #157, A4 P0623 #277, A4 K3345 #301; every even size
+# streamed). Offer the even size below it; the player stretches the frame
+# into the window, one pixel row is not visible.
+CP_W=`expr $CP_W / 2 \* 2`
+CP_H=`expr $CP_H / 2 \* 2`
+if [ "$CP_W" != "$MAP_W" ] || [ "$CP_H" != "$MAP_H" ]; then
+    if [ "$CARPLAY_OK" -eq 1 ] && [ "$CP_FRAME" -le 100 ]; then
+        echo "CarPlay map: frame ${CP_W}x${CP_H}, the even size for the ${MAP_W}x${MAP_H} window"
+    fi
 fi
 # CLUSTERMAP_CARPLAY_ZOOM=<percent>, 50 to 200: the cockpit display's
 # zoomFactor, as RandomGenerated543's SEAT port sends it (70 there). Unset:
@@ -1123,7 +1267,6 @@ fi
 # in its 800x480 frame, less the margins, scaled to the window. harman-f's hook
 # reads it when the iPhone connects. Without it the whole window counts as
 # visible (Golf R: card and car under the dials).
-CARPLAY_SAFEAREA=$APP_MOUNT/root/mibr-carplay111-safearea.conf
 if [ "$CARPLAY_OK" -eq 1 ]; then
     # CLUSTERMAP_CARPLAY_INSETS (same four numbers) moves only CarPlay's
     # safe area, so Android Auto keeps GAL_SECONDARY_INSETS (#19: the ETA
@@ -1132,6 +1275,9 @@ if [ "$CARPLAY_OK" -eq 1 ]; then
         "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
     if [ -n "$INSETS" ]; then
         echo "CarPlay map: insets from CLUSTERMAP_CARPLAY_INSETS"
+    elif [ "$CP_DEFAULT" -eq 1 ]; then
+        INSETS="123 161 290 291"
+        echo "CarPlay map: picture size and insets are the tested default on $TRAIN (CLUSTERMAP_CARPLAY_FRAME_SCALE=100 turns them off)"
     else
         INSETS=`sed -n 's/^GAL_SECONDARY_INSETS=\([0-9]*\),\([0-9]*\),\([0-9]*\),\([0-9]*\)[ 	]*$/\1 \2 \3 \4/p' \
             "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
@@ -1151,69 +1297,48 @@ if [ "$CARPLAY_OK" -eq 1 ]; then
     SAFE_B=`expr $IN_B \* $CP_H / \( 480 - $BAND_MARGIN_H \) || :`
     SAFE_X=`expr $IN_L \* $CP_W / \( 800 - $BAND_MARGIN_W \) || :`
     SAFE_R=`expr $IN_R \* $CP_W / \( 800 - $BAND_MARGIN_W \) || :`
-    SAFE_W=`expr $CP_W - $SAFE_X - $SAFE_R || :`
-    SAFE_H=`expr $CP_H - $SAFE_Y - $SAFE_B || :`
-    # echo, not printf: some units have no printf binary
-    if [ "$SAFE_W" -ge 160 ] && [ "$SAFE_H" -ge 120 ] &&
-       { echo "x=$SAFE_X"; echo "y=$SAFE_Y"; echo "w=$SAFE_W"; echo "h=$SAFE_H"; } > "$CARPLAY_SAFEAREA"; then
+    # CLUSTERMAP_CARPLAY_INSETS_PX (top,bottom,left,right): CarPlay's own
+    # window pixels, used as they are. The numbers above count in Android
+    # Auto's 800x480 band, whose margins take a big bite on a wide, short
+    # cockpit (Q7 K0730 at 1440x454: 228 px of band margin, so a top inset
+    # under 114 came out as 0, #290).
+    INSETS_PX=`sed -n 's/^CLUSTERMAP_CARPLAY_INSETS_PX=\([0-9]*\),\([0-9]*\),\([0-9]*\),\([0-9]*\)[ 	]*$/\1 \2 \3 \4/p' \
+        "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+    if [ -n "$INSETS_PX" ]; then
+        set -- $INSETS_PX
+        SAFE_Y=$1; SAFE_B=$2; SAFE_X=$3; SAFE_R=$4
+        echo "CarPlay map: insets from CLUSTERMAP_CARPLAY_INSETS_PX (window pixels of ${CP_W}x${CP_H})"
+    fi
+    if carplay_safearea "$CP_W" "$CP_H" "$SAFE_Y" "$SAFE_B" "$SAFE_X" "$SAFE_R"; then
         echo "CarPlay map: safe area ${SAFE_W}x${SAFE_H} at ${SAFE_X},${SAFE_Y} (from the insets)"
     else
-        rm -f "$CARPLAY_SAFEAREA"
+        SAFE_X=0; SAFE_Y=0; SAFE_R=0; SAFE_B=0
         echo "CarPlay map: insets leave too little of the window; using all of it"
     fi
 else
     rm -f "$CARPLAY_SAFEAREA" 2>/dev/null || true
 fi
 
-# What the iPhone draws on the cluster, from gal_dualscreen.conf. harman-f's
-# hook reads these files when the iPhone connects; with none of the settings
-# present they are removed and the iPhone draws its default.
-#   CLUSTERMAP_CARPLAY_VIEW=full|map|card   map and card, the map only, or the card only
-#   CLUSTERMAP_CARPLAY_SPEEDLIMIT, _COMPASS, _ETA = yes|no
-#   CLUSTERMAP_CARPLAY_CARD_POSITION=left|right|top
-CP_NAV=$APP_MOUNT/root/mibr-carplay111-nav
-cp_setting() {
-    sed -n "s/^CLUSTERMAP_CARPLAY_$1=\\([a-z]*\\)[ 	]*\$/\\1/p" \
-        "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1
-}
-rm -f "$CP_NAV-query.enabled" "$CP_NAV.surface" "$CP_NAV.showSpeedLimit" \
-      "$CP_NAV.showCompass" "$CP_NAV.showETA" "$CP_NAV.maneuverLayout" 2>/dev/null || true
+# CLUSTERMAP_CARPLAY_RECENTER=1 (#290, off by default, not car-tested on an
+# MHI2 yet): a second ViewArea and one updateViewArea to it and back a second
+# after the cluster map appears, for a CarPlay map that stays off-centre.
+CARPLAY_RECENTER=$APP_MOUNT/root/mibr-carplay111-recenter.enabled
+rm -f "$CARPLAY_RECENTER" 2>/dev/null || true
+if [ "$CARPLAY_OK" -eq 1 ] &&
+   [ "`sed -n 's/^CLUSTERMAP_CARPLAY_RECENTER=\([01]\)[ 	]*$/\1/p' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`" = 1 ]; then
+    if : > "$CARPLAY_RECENTER" 2>/dev/null; then
+        echo "CarPlay map: recentring after start on (CLUSTERMAP_CARPLAY_RECENTER=1)"
+    else
+        echo "CarPlay map: could not turn recentring on; left off"
+    fi
+fi
+
+# What the iPhone draws on the cluster, from gal_dualscreen.conf
+# (scripts/lib_carplay_view.sh, shared with the settings page's writer).
+carplay_view_clear
+CP_CARD=
 if [ "$CARPLAY_OK" -eq 1 ]; then
-    CP_VIEW=`cp_setting VIEW`
-    case "$CP_VIEW" in
-        map)  echo map > "$CP_NAV.surface" ;;
-        card) echo instructioncard > "$CP_NAV.surface" ;;
-        full) echo base > "$CP_NAV.surface" ;;
-        '')   ;;
-        *)    echo "CarPlay map: CLUSTERMAP_CARPLAY_VIEW=$CP_VIEW not understood (full, map or card); ignored" ;;
-    esac
-    CP_QUERY=
-    for k in SPEEDLIMIT:showSpeedLimit COMPASS:showCompass ETA:showETA; do
-        v=`cp_setting ${k%%:*}`
-        case "$v" in
-            yes|no) echo "$v" > "$CP_NAV.${k#*:}"; CP_QUERY="$CP_QUERY ${k#*:}=$v" ;;
-            '') ;;
-            *) echo "CarPlay map: CLUSTERMAP_CARPLAY_${k%%:*}=$v not understood (yes or no); ignored" ;;
-        esac
-    done
-    v=`cp_setting CARD_POSITION`
-    # Unset on SEAT: top. With a route the iPhone otherwise puts the card on
-    # the left and the car under the right dial; owners found top keeps the
-    # car centred (#19). "iphone" leaves it to the iPhone, as before.
-    if [ -z "$v" ] && [ "$CAR_MAKE" = SEAT ]; then
-        v=top
-        echo "CarPlay map: card at the top by default on SEAT (CLUSTERMAP_CARPLAY_CARD_POSITION=iphone to leave it to the iPhone)"
-    fi
-    case "$v" in
-        left|right|top) echo "$v" > "$CP_NAV.maneuverLayout"; CP_QUERY="$CP_QUERY card=$v" ;;
-        ''|iphone) ;;
-        *) echo "CarPlay map: CLUSTERMAP_CARPLAY_CARD_POSITION=$v not understood (left, right, top or iphone); ignored" ;;
-    esac
-    # if, not "[ ] &&": as the last command of this block a false test would
-    # end the install under set -e (beta14, #52).
-    if [ -n "$CP_QUERY" ]; then
-        : > "$CP_NAV-query.enabled"
-    fi
+    carplay_view_files "$CAR_MAKE"
     if [ -n "$CP_VIEW$CP_QUERY" ]; then
         echo "CarPlay map: view ${CP_VIEW:-full};${CP_QUERY:- iPhone defaults}"
     fi
@@ -1230,7 +1355,7 @@ echo "Installed preload target: $PRELOAD_SO_ALIAS"
 # ORIGINAL was just refreshed from the unit (above), so it is this unit's.
 SOURCE="$ORIGINAL"
 
-TEMP="$CARD_ROOT/logs/smartphone_integrator.json.new.$$"
+TEMP="$LOG_DIR/smartphone_integrator.json.new.$$"
 
 # Point the hook at the SD-card log path. The SD card is writable right
 # now (this script required it), and stays writable across a GAL restart
@@ -1298,7 +1423,11 @@ if [ "`sed -n 's/^GAL_DUALSCREEN_ENABLE=\([01]\)[ 	]*$/\1/p' "$PRELOAD_WRITE_DIR
     echo "GAL_DUALSCREEN_ENABLE=0: the hook is installed but switched off. Android Auto"
     echo "  runs as stock, with no map on the cockpit, until it is 1 again."
 fi
-INJECTION="\"LD_PRELOAD=$PRELOAD_SO_ALIAS\", \"GAL_DUALSCREEN_ENABLE=$HOOK_ENABLE\", \"GAL_DUALSCREEN_DEBUG=$DEBUG\", $OPT_ENV$LOG_ENV$DPI_ENV"
+# The full trace is the settings file's (GAL_DUALSCREEN_DEBUG, the page's "Full
+# trace"): a fixed value here made that line do nothing. Only --debug forces it.
+DEBUG_ENV=
+if [ "$DEBUG" -eq 1 ]; then DEBUG_ENV="\"GAL_DUALSCREEN_DEBUG=1\", "; fi
+INJECTION="\"LD_PRELOAD=$PRELOAD_SO_ALIAS\", \"GAL_DUALSCREEN_ENABLE=$HOOK_ENABLE\", $DEBUG_ENV$OPT_ENV$LOG_ENV$DPI_ENV"
 
 # Refuse to write an array that smartphone_integrator would silently
 # truncate. At 11 entries the ENTIRE injection was dropped once -- GAL ran
@@ -1414,7 +1543,7 @@ if [ "$CARPLAY_OK" -eq 1 ]; then
         }
         END { if (!patched) exit 3 }
         ' "$TEMP" > "$TEMP.cp" && grep -q "LD_PRELOAD=$CARPLAY_PRELOAD" "$TEMP.cp" && \
-            grep -q "LD_PRELOAD=$PRELOAD_SO_ALIAS" "$TEMP.cp" && mv "$TEMP.cp" "$TEMP" || {
+            grep -q "LD_PRELOAD=$PRELOAD_SO_ALIAS" "$TEMP.cp" && cp "$TEMP.cp" "$TEMP" && rm -f "$TEMP.cp" || {
             rm -f "$TEMP.cp"
             CARPLAY_OK=0; CARPLAY_WHY="the carplay entry could not be edited"
         }
@@ -1437,7 +1566,9 @@ mount -uw "$SYSTEM_MOUNT" 2>/dev/null || {
     exit 1
 }
 SYSTEM_WRITABLE=1
-cp "$TARGET_CONFIG" "$BACKUP_DIR/smartphone_integrator.json.before_enable.$$"
+if [ "$ON_UNIT" != 1 ]; then
+    cp "$TARGET_CONFIG" "$BACKUP_DIR/smartphone_integrator.json.before_enable.$$"
+fi
 # The unit's recovery copy was written before anything else (above); check it
 # again right before the config is replaced.
 if grep -q 'libgal_hook.so' "$PERSISTENT_BACKUP" 2>/dev/null; then
@@ -1576,8 +1707,15 @@ case "$TRAIN" in
     # get the Audi build too. Car-tested on the A7 only; elsewhere it is added
     # only when the owner asks (CLUSTERMAP_ADD_NAVIGNORE=1), never on a
     # "nonavignore" train.
-    *_AU*) NAVIGNORE_SRC="$CARD_ROOT/thirdparty/NavActiveIgnore_Audi.jar"; NAVIGNORE_BUILD="Audi" ;;
+    # Porsche (POG24, PCM 4.0) has the same de.audi.* classes the Audi build
+    # replaces and none of de.vw.mib.asl.*: an owner ran this exact file on a
+    # Panamera 971 K5137 (#322). Only when asked, as on Audi.
+    *_AU*|*_POG*) NAVIGNORE_SRC="$CARD_ROOT/thirdparty/NavActiveIgnore_Audi.jar"; NAVIGNORE_BUILD="Audi" ;;
 esac
+# The installer only put the jar file behind a NavActiveIgnore line that was
+# already in lsd.sh (#24 below): uninstall takes the file out again, and
+# leaves the line, so the unit is as it was (#318).
+NAVIGNORE_JAR_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_navignore_jar_added
 echo
 if [ ! -r "$LSD_SH" ] || [ ! -r "$CARD_ROOT/lsd_jar.sh" ]; then
     echo "WARNING: cannot check the Java interface ($LSD_SH or lsd_jar.sh missing)." >&2
@@ -1588,12 +1726,28 @@ else
     # jar without a word, so "loaded" was reported while the cockpit still
     # dropped the map at the first route (#24, a P4512_2 whose lsd/jars held
     # only the two stock jars). Put the file back before the checks below.
+    # Not on VWG11 (K3342) unless the owner asked: there NavActiveIgnore stops
+    # CarPlay connecting, and a line with no jar was doing nothing, so the
+    # car's CarPlay worked; filling it in broke CarPlay, and uninstall left
+    # the jar (#318).
+    NAV_FILL=1
+    case "$TRAIN" in
+        *_VWG11_*) [ "$NAVIGNORE_ASKED" = 1 ] || NAV_FILL=0 ;;
+    esac
     if [ -z "$NAV_HAVE" ] || [ "$NAV_HAVE" = 0 ]; then
-        if sh "$CARD_ROOT/lsd_jar.sh" loaded NavActiveIgnore.jar && [ "$NAVIGNORE_NEVER" -eq 0 ] &&
+        if [ "$NAV_FILL" -eq 0 ] && sh "$CARD_ROOT/lsd_jar.sh" loaded NavActiveIgnore.jar; then
+            echo "Java check: NavActiveIgnore has its start-up line, but the jar file is missing."
+            echo "  Left as it is: on $TRAIN NavActiveIgnore stops CarPlay connecting (#318)."
+            echo "  For Android Auto only, CLUSTERMAP_ADD_NAVIGNORE=1 puts the jar in."
+        elif sh "$CARD_ROOT/lsd_jar.sh" loaded NavActiveIgnore.jar && [ "$NAVIGNORE_NEVER" -eq 0 ] &&
            [ "$KEEP_NAVIGNORE" -eq 0 ]; then
             echo "Java check: NavActiveIgnore has its start-up line, but the jar file is missing."
             if [ -r "$NAVIGNORE_SRC" ] && sh "$CARD_ROOT/lsd_jar.sh" add NavActiveIgnore.jar "$NAVIGNORE_SRC"; then
                 NAV_HAVE=`file_size /mnt/app/eso/hmi/lsd/jars/NavActiveIgnore.jar`
+                if [ -n "$NAV_HAVE" ] && [ "$NAV_HAVE" != 0 ] && mount -uw /mnt/app 2>/dev/null; then
+                    : > "$NAVIGNORE_JAR_MARKER"
+                    mount -ur /mnt/app 2>/dev/null || true
+                fi
             else
                 echo "WARNING: could not copy NavActiveIgnore.jar; the cockpit will drop the map" >&2
                 echo "         when the phone starts a route. Apply it from the toolbox:" >&2
@@ -1712,7 +1866,9 @@ else
     if [ "$WITH_ARROWS" -eq 1 ] && ! sh "$CARD_ROOT/lsd_jar.sh" loaded VCAndroidAuto.jar; then
         if [ "$TBT_OK" -eq 1 ]; then
             echo "Java check: adding VCAndroidAuto.jar beside the map (CLUSTERMAP_KEEP_ARROWS=1)."
-            if sh "$CARD_ROOT/lsd_jar.sh" add VCAndroidAuto.jar "$CARD_ROOT/thirdparty/VCAndroidAuto.jar"; then
+            if ! sh "$CARD_ROOT/turn_by_turn.sh" keep_own; then
+                echo "WARNING: could not keep a copy of your own VCAndroidAuto.jar; the arrows were not added." >&2
+            elif sh "$CARD_ROOT/lsd_jar.sh" add VCAndroidAuto.jar "$CARD_ROOT/thirdparty/VCAndroidAuto.jar"; then
                 if mount -uw /mnt/app 2>/dev/null; then : > /mnt/app/eso/hmi/lsd/.aacluster_tbt_added; mount -ur /mnt/app 2>/dev/null || true; fi
             else
                 echo "WARNING: could not add VCAndroidAuto.jar; lsd.sh is unchanged." >&2
@@ -1877,14 +2033,25 @@ fi
 # "navasiazoom" there adds ClusterMapNavAsiaZoom.jar instead: a copy of the
 # stock NavAsiaModelListener (tests/navasiazoom_check.sh) that logs each
 # roller step's id and sends only the roller's (model 82137 in that lsd.jxe,
-# from a car's log) to CarPlay.
+# from a car's log) to CarPlay. Trains with the VW navigation (Skoda P4526)
+# have "vwwheelzoom": ClusterMapVWWheelZoom.jar replaces the cockpit-map
+# state that gets the roller (MapViewerKombiStateVisible) with this
+# project's own, which sends single steps to CarPlay
+# (tests/vwwheelzoom_check.sh).
 #   CLUSTERMAP_CARPLAY_WHEEL_ZOOM=auto (default) | 1 | reverse | 0
 #   CLUSTERMAP_CARPLAY_WHEEL_ZOOM_ID=<number> (navasiazoom only; default 82137)
 # WHEELZOOM_TRY_SIZES: lsd.jxe builds the wheelzoom jar passed
 # tests/wheelzoom_check.sh against but no car has run yet. There it goes on
 # only when the owner asks (1 or reverse), never with auto: K3341's
-# (44051746, GavinPlusPlus #156, 2026-11-25).
-WHEELZOOM_TRY_SIZES=44051746
+# (44051746, GavinPlusPlus #156, 2026-11-25); US A6/A7 C7.5 P3237's
+# (44046185, BizzyDave #230, 2026-12-14: also the wheel keys, media and TEL
+# classes' 30 classes and 43 members looked up by name, as on K3663).
+WHEELZOOM_TRY_SIZES="44051746 44046185"
+# The same for ClusterMapVWWheelZoom.jar (VW navigation, PR #333): lsd.jxe
+# builds whose MapViewerKombiStateVisible is the same code as P4526's and that
+# pass tests/vwwheelzoom_check.sh, but no car has run yet: VW Golf P4521
+# (55840541), SEAT K4522 (55631081), Chinese VW48x P1102 (55915411).
+VW_WHEELZOOM_TRY_SIZES="55840541 55631081 55915411"
 WHEELZOOM_REVERSE=$PRELOAD_WRITE_DIR/wheel_zoom_reverse
 WHEELZOOM_ID_FILE=$PRELOAD_WRITE_DIR/wheel_zoom_id
 # CLUSTERMAP_WHEEL_KEYS (0 | log | remap, with _NEXT / _PREV model ids): the
@@ -1927,11 +2094,24 @@ if train_has "$PROFILES" "$TRAIN" wheelzoom; then
 elif train_has "$PROFILES" "$TRAIN" navasiazoom; then
     WZ_NAME=navasiazoom WHEELZOOM_JAR=ClusterMapNavAsiaZoom.jar WHEELZOOM_LSD_SIZE=43229093
     WZ_ID=${WZ_ID:-82137}
+elif train_has "$PROFILES" "$TRAIN" vwwheelzoom; then
+    WZ_NAME=vwwheelzoom WHEELZOOM_JAR=ClusterMapVWWheelZoom.jar WHEELZOOM_LSD_SIZE=55840933
+    WZ_ID=   # the roller id is for navasiazoom only
 else
     for WZ_TRY in $WHEELZOOM_TRY_SIZES; do
         if [ "$WZ_LSD" = "$WZ_TRY" ]; then
             if [ "$WZ_ASKED" = 1 ]; then
                 WZ_NAME=wheelzoom WHEELZOOM_JAR=ClusterMapWheelZoom.jar WHEELZOOM_LSD_SIZE=$WZ_TRY
+                WZ_ID=
+            else
+                WZ_TRY_NOTE="checked against this unit's interface but not yet car-tested; CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1 (or reverse) in gal_dualscreen.conf to try it"
+            fi
+        fi
+    done
+    for WZ_TRY in $VW_WHEELZOOM_TRY_SIZES; do
+        if [ "$WZ_LSD" = "$WZ_TRY" ]; then
+            if [ "$WZ_ASKED" = 1 ]; then
+                WZ_NAME=vwwheelzoom WHEELZOOM_JAR=ClusterMapVWWheelZoom.jar WHEELZOOM_LSD_SIZE=$WZ_TRY
                 WZ_ID=
             else
                 WZ_TRY_NOTE="checked against this unit's interface but not yet car-tested; CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1 (or reverse) in gal_dualscreen.conf to try it"
@@ -1955,7 +2135,7 @@ elif [ ! -r "$CARD_ROOT/carplay/$WHEELZOOM_JAR" ] || [ ! -r "$LSD_SH" ] || [ ! -
 fi
 # Taken out again only where this installer put it: any zoom jar but the one
 # that fits now.
-for WZ_EXTRA in wheelzoom:ClusterMapWheelZoom.jar navasiazoom:ClusterMapNavAsiaZoom.jar; do
+for WZ_EXTRA in wheelzoom:ClusterMapWheelZoom.jar navasiazoom:ClusterMapNavAsiaZoom.jar vwwheelzoom:ClusterMapVWWheelZoom.jar; do
     WZ_OLD=${WZ_EXTRA%%:*}
     WZ_OLD_JAR=${WZ_EXTRA#*:}
     WZ_OLD_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_${WZ_OLD}_added
@@ -2002,8 +2182,101 @@ if [ -z "$WZ_WHY" ]; then
     fi
 else
     case "$TRAIN" in
-        *_AU57x_*) echo "CarPlay map: steering-wheel zoom not installed, $WZ_WHY." ;;
+        *_AU57x_*|*_SKG13_P4526|*_VWG13_P4521*|*_SEG11_K4522*|*_VW48x_P1102*) echo "CarPlay map: steering-wheel zoom not installed, $WZ_WHY." ;;
     esac
+fi
+
+# ---- The package's own Java features ----------------------------------------
+# ClusterMapStart.jar replaces one tiny stock class, the Android Auto
+# transfer-object factory, which the HMI's Android Auto app creates once per
+# start; it is the same as stock and starts each feature jar beside it. The
+# feature jars (OWN_FEATURES: name, its settings joined by +, and jar)
+# replace no stock class:
+#   ClusterMapSpeed.jar    the speed badge's speed, limit and knob placement
+#                          (player/badge.h); CLUSTERMAP_SPEED_BADGE=1
+#   ClusterMapAaTouch.jar  the touchpad cursor; CLUSTERMAP_AA_TOUCH_CURSOR=1
+#                          (the start jar then hands Android Auto the
+#                          cursor's touchscreen), CLUSTERMAP_CP_TOUCH_CURSOR=1
+#                          (CarPlay's), or the test log CLUSTERMAP_AA_INPUT_LOG=1
+#   ClusterMapSoftkeys.jar the four soft keys around the knob as a D-pad,
+#                          in Android Auto and CarPlay;
+#                          CLUSTERMAP_SOFTKEY_DPAD=1
+# A feature's jar is added only while one of its settings is 1, and the
+# start jar only with one of them; with every setting off nothing is added,
+# and what this installer added before is taken out again (only where it put
+# it, by its marker). So switching a feature on in the green menu takes one
+# install.
+# Only on the builds of lsd.jxe they were checked against
+# (OWN_JAVA_LSD_SIZES), the ones with the stock class: A6/A7 C7.5 K3663
+# (MU1425, car-tested), A6 C7.5 P3634 (MU0910), US AU57x K3341, CN AU57x
+# K1006, AUG22 K3346 and P3241, AU62x K3331, AU276 P5088, AU37x P5089, AU43x
+# P5098. VW, SEAT, Skoda and the older Audi firmwares have no such class;
+# any other build is skipped and the install says why.
+OWN_JAVA_LSD_SIZES="44688282 44686159 44051746 58131096 58138568 60618295 60645336 60653771 43229093 58125000"
+OWN_FEATURES="speed:CLUSTERMAP_SPEED_BADGE:ClusterMapSpeed.jar touch:CLUSTERMAP_AA_TOUCH_CURSOR+CLUSTERMAP_CP_TOUCH_CURSOR+CLUSTERMAP_AA_INPUT_LOG:ClusterMapAaTouch.jar softkeys:CLUSTERMAP_SOFTKEY_DPAD:ClusterMapSoftkeys.jar"
+OWN_LSD=`file_size /ifs/lsd.jxe`
+OWN_FITS=0
+for OWN_SIZE in $OWN_JAVA_LSD_SIZES; do
+    if [ "$OWN_LSD" = "$OWN_SIZE" ]; then OWN_FITS=1; fi
+done
+OWN_CAN=1
+if [ ! -r "$LSD_SH" ] || [ ! -r "$CARD_ROOT/lsd_jar.sh" ]; then OWN_CAN=0; fi
+# The features switched on (one of their settings 1 in the installed settings)
+OWN_ON=
+OWN_ASKED=
+for OWN_F in $OWN_FEATURES; do
+    OWN_NAME=${OWN_F%%:*}
+    OWN_KEYS=${OWN_F#*:}
+    OWN_KEYS=${OWN_KEYS%%:*}
+    OWN_HIT=0
+    for OWN_KEY in `echo "$OWN_KEYS" | sed 's/+/ /g'`; do
+        OWN_V=`sed -n "s/^$OWN_KEY=\([0-9]*\)[ 	]*$/\1/p" "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+        if [ "$OWN_V" = 1 ]; then
+            OWN_ASKED="${OWN_ASKED:+$OWN_ASKED, }$OWN_KEY"
+            OWN_HIT=1
+        fi
+    done
+    if [ "$OWN_HIT" = 1 ] && [ "$OWN_FITS" = 1 ] && [ "$OWN_CAN" = 1 ]; then OWN_ON="$OWN_ON $OWN_NAME"; fi
+done
+OWN_ADDED=
+for OWN_F in start:-:ClusterMapStart.jar $OWN_FEATURES; do
+    OWN_NAME=${OWN_F%%:*}
+    OWN_JAR=${OWN_F##*:}
+    OWN_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_${OWN_NAME}_added
+    OWN_WANT=0
+    case " $OWN_ON " in
+        "  ") ;;
+        *" $OWN_NAME "*) OWN_WANT=1 ;;
+        *) if [ "$OWN_NAME" = start ]; then OWN_WANT=1; fi ;;
+    esac
+    if [ "$OWN_WANT" = 1 ] && [ -r "$CARD_ROOT/carplay/$OWN_JAR" ]; then
+        # always: copied at every install, since a new build can keep the size
+        if sh "$CARD_ROOT/lsd_jar.sh" add $OWN_JAR "$CARD_ROOT/carplay/$OWN_JAR" always; then
+            if mount -uw /mnt/app 2>/dev/null; then : > "$OWN_MARKER"; mount -ur /mnt/app 2>/dev/null || true; fi
+            OWN_ADDED="${OWN_ADDED:+$OWN_ADDED, }$OWN_JAR"
+        else
+            echo "WARNING: could not add $OWN_JAR; lsd.sh is unchanged." >&2
+        fi
+    elif [ -f "$OWN_MARKER" ] && sh "$CARD_ROOT/lsd_jar.sh" loaded $OWN_JAR; then
+        # Switched off, not for this unit or not in this package any more:
+        # taken out, only where this installer put it.
+        # The file goes too: it is this package's own and on the card.
+        if sh "$CARD_ROOT/lsd_jar.sh" remove $OWN_JAR; then
+            if mount -uw /mnt/app 2>/dev/null; then rm -f "$OWN_MARKER" /mnt/app/eso/hmi/lsd/jars/$OWN_JAR /mnt/app/eso/hmi/lsd/jars_off/$OWN_JAR; mount -ur /mnt/app 2>/dev/null || true; fi
+            echo "Own features: $OWN_JAR taken out."
+        else
+            echo "WARNING: could not remove $OWN_JAR; lsd.sh is unchanged." >&2
+        fi
+    fi
+done
+if [ -n "$OWN_ADDED" ]; then
+    echo "Own features: $OWN_ADDED added for $OWN_ASKED (checked against this unit's interface); they start after the reboot."
+elif [ -z "$OWN_ASKED" ]; then
+    echo "Own features: none switched on, nothing added (the speed: ClusterMap > ClusterMapSpeed; the cursor: ClusterMap > ClusterMapTouchpad; the soft keys: ClusterMap > ClusterMapWheelKeys; then install again)."
+elif [ "$OWN_FITS" != 1 ]; then
+    echo "Own features: not added for $OWN_ASKED, this unit's interface (lsd.jxe, ${OWN_LSD:-unreadable} bytes, $TRAIN) is not one they were checked against."
+elif [ "$OWN_CAN" != 1 ]; then
+    echo "Own features: not added, this unit's lsd.sh could not be changed ($TRAIN)."
 fi
 
 # ---- CarPlay map: put the cockpit in its map view (AU57x cockpit) -----------
@@ -2030,7 +2303,17 @@ GK=`sed -n 's/^CLUSTERMAP_CARPLAY_GFX_KEEP=\([a-z0-9]*\)[ 	]*$/\1/p' \
     "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
 GK_RGD=`sed -n 's/^GAL_NAV_RGD_STATE=\([a-z0-9]*\)[ 	]*$/\1/p' \
     "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+RGD_CONF=`sed -n 's/^CLUSTERMAP_CARPLAY_RGD=\([a-z0-9]*\)[ 	]*$/\1/p' \
+    "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+[ "$RGD_CONF" = 1 ] && train_has "$PROFILES" "$TRAIN" carplayrgd && GK_RGD=1
 GK_JAR=ClusterMapGfxKeep.jar
+# lsd.jxe sizes it was checked against: K3663 MU1425 (car-tested) and P3634
+# MU0910 (every replaced class the same code, 2026-12-24; not car-tested).
+gk_size_ok()
+{
+    case "$1" in 44688282|44686159) return 0 ;; esac
+    return 1
+}
 GK_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_gfxkeep_added
 GK_WHY=
 GK_VIEW=0
@@ -2043,8 +2326,8 @@ if [ "$GK_VIEW" -ne 1 ] && [ "$GK_RGD" != 1 ]; then
     fi
 elif ! train_has "$PROFILES" "$TRAIN" gfxkeep; then
     GK_WHY="not made for $TRAIN"
-elif [ "`file_size /ifs/lsd.jxe`" != 44688282 ]; then
-    GK_WHY="this unit's interface (lsd.jxe) is not the 44688282-byte build it was made for"
+elif ! gk_size_ok "`file_size /ifs/lsd.jxe`"; then
+    GK_WHY="this unit's interface (lsd.jxe, `file_size /ifs/lsd.jxe` bytes) is not a build it was checked against"
 elif [ ! -r "$CARD_ROOT/carplay/$GK_JAR" ] || [ ! -r "$LSD_SH" ] || [ ! -r "$CARD_ROOT/lsd_jar.sh" ]; then
     GK_WHY="its files are not in this package"
 fi
@@ -2076,14 +2359,86 @@ else
     esac
 fi
 
+# ---- CarPlay route guidance: turn-by-turn on the HUD/cockpit (AU57x) --------
+# ipod-drvr-iap2.so is a small proxy around the unit's stock iAP2 driver
+# (preserved beside it as ipod-drvr-iap2.stock.so) that advertises iAP2
+# RouteGuidanceDisplayComponent (0x5200..0x5204) and writes active maneuver
+# updates to /tmp/clustermap-rgd.state for ClusterMapGfxKeep.jar to forward to
+# the AU57x HUD and cluster. Only for K3663 (carplayrgd word); off by default;
+# CLUSTERMAP_CARPLAY_RGD=1 turns it on. 0 or absent restores the stock driver.
+IAP2_DLL=$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.so
+IAP2_STOCK=$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.stock.so
+IAP2_SRC=$CARD_ROOT/carplay/ipod-drvr-iap2.so
+IAP2_MARKER=$APP_MOUNT/eso/hmi/lsd/.aacluster_rgd_added
+RGD_WHY=
+if ! train_has "$PROFILES" "$TRAIN" carplayrgd; then
+    RGD_WHY="not for this car's firmware (only K3663)"
+elif [ "$RGD_CONF" != 1 ]; then
+    RGD_WHY="off by default (CLUSTERMAP_CARPLAY_RGD=1 turns it on)"
+elif [ ! -r "$IAP2_SRC" ]; then
+    RGD_WHY="its file is not in this package"
+elif [ ! -r "$IAP2_DLL" ] && [ ! -r "$IAP2_STOCK" ]; then
+    RGD_WHY="this unit has no $IAP2_DLL"
+fi
+if [ -z "$RGD_WHY" ]; then
+    RGD_OK=0
+    if mount -uw "$APP_MOUNT" 2>/dev/null; then
+        if [ ! -r "$IAP2_STOCK" ]; then
+            if grep -q CLUSTERMAP_RGD_PROXY "$IAP2_DLL" 2>/dev/null; then
+                echo "WARNING: $IAP2_DLL is already the proxy and $IAP2_STOCK is missing; leaving it untouched." >&2
+            elif cp "$IAP2_DLL" "$IAP2_STOCK.new" 2>/dev/null &&
+                 [ "`file_size "$IAP2_DLL"`" = "`file_size "$IAP2_STOCK.new"`" ] &&
+                 chmod 755 "$IAP2_STOCK.new" 2>/dev/null &&
+                 mv "$IAP2_STOCK.new" "$IAP2_STOCK" 2>/dev/null; then
+                cp "$IAP2_STOCK" "$BACKUP_DIR/ipod-drvr-iap2.so.original" 2>/dev/null || true
+                echo "Saved untouched iAP2 driver: $IAP2_STOCK"
+            else
+                rm -f "$IAP2_STOCK.new" 2>/dev/null || true
+            fi
+        fi
+        if [ -r "$IAP2_STOCK" ] && ! grep -q CLUSTERMAP_RGD_PROXY "$IAP2_STOCK" 2>/dev/null; then
+            if ! grep -qF "ipod_module" "$IAP2_STOCK" 2>/dev/null || \
+               ! grep -qF "ipod_drvr" "$IAP2_STOCK" 2>/dev/null; then
+                echo "WARNING: $IAP2_STOCK lacks expected driver tables; proxy not installed." >&2
+            elif cp "$IAP2_SRC" "$IAP2_DLL.new" 2>/dev/null &&
+               [ "`file_size "$IAP2_SRC"`" = "`file_size "$IAP2_DLL.new"`" ] &&
+               chmod 755 "$IAP2_DLL.new" 2>/dev/null &&
+               mv "$IAP2_DLL.new" "$IAP2_DLL" 2>/dev/null; then
+                : > "$IAP2_MARKER"
+                rm -f "$PRELOAD_WRITE_DIR/carplay_rgd_off" 2>/dev/null || true
+                RGD_OK=1
+            else
+                rm -f "$IAP2_DLL.new" 2>/dev/null || true
+            fi
+        fi
+        mount -ur "$APP_MOUNT" 2>/dev/null || true
+    fi
+    if [ "$RGD_OK" -eq 1 ]; then
+        echo "CarPlay map: HUD route guidance proxy on ($IAP2_DLL -> $IAP2_STOCK)."
+    else
+        echo "WARNING: could not install CarPlay HUD route guidance proxy; stock iAP2 driver kept." >&2
+    fi
+elif [ -r "$IAP2_STOCK" ] && ! grep -q CLUSTERMAP_RGD_PROXY "$IAP2_STOCK" 2>/dev/null; then
+    if mount -uw "$APP_MOUNT" 2>/dev/null; then
+        if cp "$IAP2_STOCK" "$IAP2_DLL.restore" 2>/dev/null &&
+           [ "`file_size "$IAP2_STOCK"`" = "`file_size "$IAP2_DLL.restore"`" ] &&
+           chmod 755 "$IAP2_DLL.restore" 2>/dev/null &&
+           mv "$IAP2_DLL.restore" "$IAP2_DLL" 2>/dev/null; then
+            rm -f "$IAP2_STOCK" "$IAP2_MARKER" 2>/dev/null || true
+            echo "CarPlay map: HUD route guidance proxy removed, $RGD_WHY."
+        else
+            rm -f "$IAP2_DLL.restore" 2>/dev/null || true
+            echo "WARNING: could not restore $IAP2_DLL from $IAP2_STOCK." >&2
+        fi
+        mount -ur "$APP_MOUNT" 2>/dev/null || true
+    fi
+fi
+
 # ---- Java interface: Android Auto cover art on the A3 8V cockpit (#195) ----
-# AAcoverart_hook.jar (kashavsehra, java/androidadio) takes the place of the
-# stock AndroidAuto2ListenerDistributor: it passes every Android Auto event
-# on as before, and also sends the playing track's cover art, title, artist,
-# album and playback time to the cockpit's media tab. AU37x lsd.sh loads
-# lsd.jxe's own class first, so lsd_jar.sh also puts this one jar on the
-# Java launch line (-Xbootclasspath/p:), with lsd.sh checked and kept as
-# lsd.sh.before_AAcoverart_hook.jar; remove puts that line back.
+# AAcoverart_hook.jar (kashavsehra, java/androidadio) contains the optional
+# cover-art bridge and providers. A3JavaBootstrap.jar is the single listener
+# replacement shared with the separate view-sync module. AU37x lsd.sh loads
+# lsd.jxe's own class first, so only that bootstrap is prepended.
 # Added when the owner asks for it (CLUSTERMAP_AU37X_COVER=1; car-tested on
 # one A3 so far, so off by default), where profiles.conf says "aacover" AND
 # lsd.jxe is the build it was checked against. touch /tmp/aa_debug for a log
@@ -2093,6 +2448,7 @@ AC=`sed -n 's/^CLUSTERMAP_AU37X_COVER=\([a-z0-9]*\)[ 	]*$/\1/p' \
 AC_JAR=AAcoverart_hook.jar
 AC_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_aacover_added
 AC_WHY=
+AC_ACTIVE=0
 if [ "$AC" != 1 ]; then
     AC_WHY="off (CLUSTERMAP_AU37X_COVER=1 turns it on)"
 elif ! train_has "$PROFILES" "$TRAIN" aacover; then
@@ -2104,6 +2460,7 @@ elif [ ! -r "$CARD_ROOT/carplay/$AC_JAR" ] || [ ! -r "$LSD_SH" ] || [ ! -r "$CAR
 fi
 if [ -z "$AC_WHY" ]; then
     if sh "$CARD_ROOT/lsd_jar.sh" add $AC_JAR "$CARD_ROOT/carplay/$AC_JAR"; then
+        AC_ACTIVE=1
         if mount -uw /mnt/app 2>/dev/null; then
             : > "$AC_MARKER"
             mount -ur /mnt/app 2>/dev/null || true
@@ -2123,6 +2480,150 @@ else
     case "$TRAIN" in
         *_AU37x_*) echo "Android Auto cover art: not installed, $AC_WHY." ;;
     esac
+fi
+
+# ---- Java interface: Virtual Cockpit VIEW button sync on A3 8V (AU37x) -----
+# VCViewSwitch.jar (kashavsehra, java/vcviewswitch) detects Virtual Cockpit view
+# changes (Classic, Large, Sport) via BAP FctID 54 / ClusterService and writes
+# the active view to /tmp/gal_view so the hook switches per-view insets
+# automatically. Completely independent of CLUSTERMAP_AU37X_COVER.
+VS=`sed -n 's/^CLUSTERMAP_VC_VIEW_SYNC=\([a-z0-9]*\)[ 	]*$/\1/p' \
+    "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+VS_JAR=VCViewSwitch.jar
+# lsd.jxe sizes it was checked against: P5089 (Kash's A3, car-tested) and P5098
+# (Audi TT 8S, #99): every class and method it reaches is the same code on both
+# (research/tools/jar_index.py, 2026-12-22); not car-tested on the TT yet.
+vs_size_ok()
+{
+    case "$1" in 60645336|60653771) return 0 ;; esac
+    return 1
+}
+VS_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_vcviewsync_added
+VS_WHY=
+VS_ACTIVE=0
+if [ "$VS" != 1 ]; then
+    VS_WHY="off (CLUSTERMAP_VC_VIEW_SYNC=1 turns it on)"
+elif ! train_has "$PROFILES" "$TRAIN" vcviewsync; then
+    VS_WHY="not made for $TRAIN"
+elif ! vs_size_ok "`file_size /ifs/lsd.jxe`"; then
+    VS_WHY="this unit's interface (lsd.jxe, `file_size /ifs/lsd.jxe` bytes) is not a build it was checked against"
+elif [ ! -r "$CARD_ROOT/carplay/$VS_JAR" ] || [ ! -r "$LSD_SH" ] || [ ! -r "$CARD_ROOT/lsd_jar.sh" ]; then
+    VS_WHY="its files are not in this package"
+fi
+if [ -z "$VS_WHY" ]; then
+    if sh "$CARD_ROOT/lsd_jar.sh" add $VS_JAR "$CARD_ROOT/carplay/$VS_JAR"; then
+        VS_ACTIVE=1
+        if mount -uw /mnt/app 2>/dev/null; then
+            : > "$VS_MARKER"
+            mount -ur /mnt/app 2>/dev/null || true
+        fi
+        echo "Virtual Cockpit view sync: on; steering-wheel VIEW button switches per-view insets automatically (after a reboot)."
+        if ! grep -q '^GAL_SECONDARY_LARGE_INSETS=' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null &&
+           ! grep -q '^GAL_SECONDARY_SPORT_INSETS=' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null; then
+            echo "NOTE: CLUSTERMAP_VC_VIEW_SYNC=1 is on, but GAL_SECONDARY_LARGE_INSETS and"
+            echo "      GAL_SECONDARY_SPORT_INSETS are still commented out in gal_dualscreen.conf."
+            echo "      Uncomment them so the hook applies per-view insets when the view changes."
+        fi
+    else
+
+        echo "WARNING: could not add $VS_JAR; lsd.sh is unchanged." >&2
+    fi
+elif [ -f "$VS_MARKER" ] && sh "$CARD_ROOT/lsd_jar.sh" loaded $VS_JAR; then
+    if sh "$CARD_ROOT/lsd_jar.sh" remove $VS_JAR; then
+        if mount -uw /mnt/app 2>/dev/null; then rm -f "$VS_MARKER"; mount -ur /mnt/app 2>/dev/null || true; fi
+        echo "Virtual Cockpit view sync: removed, $VS_WHY."
+    else
+        echo "WARNING: could not remove $VS_JAR; lsd.sh is unchanged." >&2
+    fi
+else
+    case "$TRAIN" in
+        *_AU37x_*) echo "Virtual Cockpit view sync: not installed, $VS_WHY." ;;
+    esac
+fi
+
+# Both optional modules use the same listener replacement, but their feature
+# jars and settings remain independent. Keep the bootstrap while either
+# module is active (or while a failed removal left its marker behind).
+A3_JAR=A3JavaBootstrap.jar
+A3_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_a3java_added
+A3_ACTIVE=0
+if [ "$AC_ACTIVE" -eq 1 ] || [ "$VS_ACTIVE" -eq 1 ] ||
+   [ -f "$AC_MARKER" ] || [ -f "$VS_MARKER" ]; then
+    A3_ACTIVE=1
+fi
+if [ "$A3_ACTIVE" -eq 1 ]; then
+    if sh "$CARD_ROOT/lsd_jar.sh" add $A3_JAR "$CARD_ROOT/carplay/$A3_JAR"; then
+        if mount -uw /mnt/app 2>/dev/null; then
+            : > "$A3_MARKER"
+            mount -ur /mnt/app 2>/dev/null || true
+        fi
+    else
+        echo "WARNING: could not add $A3_JAR; optional A3 Java features may not start." >&2
+    fi
+elif [ -f "$A3_MARKER" ] && sh "$CARD_ROOT/lsd_jar.sh" loaded $A3_JAR; then
+    if sh "$CARD_ROOT/lsd_jar.sh" remove $A3_JAR; then
+        if mount -uw /mnt/app 2>/dev/null; then
+            rm -f "$A3_MARKER"
+            mount -ur /mnt/app 2>/dev/null || true
+        fi
+    else
+        echo "WARNING: could not remove $A3_JAR; lsd.sh is unchanged." >&2
+    fi
+fi
+
+
+
+# ---- CarPlay: cover art on the cockpit's media page -------------------------
+# CLUSTERMAP_CARPLAY_COVER=1: carplay_cover (carplay/cover) fetches each
+# track's cover from the unit's iPod driver, which gets it from the iPhone;
+# the car's CarPlay never asks for it (#19, #162). carplay_cluster.sh starts it
+# when the file is there, and the track-info jar hands the picture to the
+# cockpit. Only with a loaded jar that can (class CarPlayCover): without one
+# the program would run for nothing. Off by default.
+COVER_DST=$PRELOAD_WRITE_DIR/carplay_cover
+COVER=`sed -n 's/^CLUSTERMAP_CARPLAY_COVER=\([01]\)[ 	]*$/\1/p' \
+    "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | tail -1`
+COVER_JAR=
+COVER_OLD_JAR=
+if [ "$COVER" = 1 ] && [ -r "$CARD_ROOT/lsd_jar.sh" ]; then
+    for COVER_TRY in VCAndroidAutoMusic.jar VCAndroidAutoTurns.jar VCAndroidAuto.jar; do
+        if sh "$CARD_ROOT/lsd_jar.sh" loaded $COVER_TRY; then
+            # A jar's list of files is plain text.
+            if grep -q CarPlayCover "/mnt/app/eso/hmi/lsd/jars/$COVER_TRY" 2>/dev/null; then
+                COVER_JAR=$COVER_TRY
+            else
+                COVER_OLD_JAR=$COVER_TRY
+            fi
+        fi
+    done
+fi
+COVER_WHY=
+if [ "$COVER" != 1 ]; then
+    COVER_WHY=off
+elif [ "$CARPLAY_OK" -ne 1 ]; then
+    COVER_WHY="the CarPlay map is not installed"
+elif [ ! -r "$CARD_ROOT/carplay/carplay_cover" ]; then
+    COVER_WHY="its file is not in this package"
+elif [ -z "$COVER_JAR" ] && [ -n "$COVER_OLD_JAR" ]; then
+    COVER_WHY="$COVER_OLD_JAR is a build without CarPlay covers"
+elif [ -z "$COVER_JAR" ]; then
+    COVER_WHY="it needs the track info: CLUSTERMAP_MUSIC_INFO=1 (or CLUSTERMAP_TURN_INFO=1)"
+fi
+if mount -uw "$APP_MOUNT" 2>/dev/null; then
+    if [ -n "$COVER_WHY" ]; then
+        rm -f "$COVER_DST"
+    elif cp "$CARD_ROOT/carplay/carplay_cover" "$COVER_DST.new" 2>/dev/null && \
+         [ "`wc -c < $CARD_ROOT/carplay/carplay_cover`" = "`wc -c < $COVER_DST.new`" ] && \
+         chmod 755 "$COVER_DST.new" && mv "$COVER_DST.new" "$COVER_DST"; then
+        echo "CarPlay cover art: on, shown by $COVER_JAR."
+    else
+        rm -f "$COVER_DST.new"
+        COVER_WHY="copying its file failed"
+    fi
+    mount -ur "$APP_MOUNT" 2>/dev/null || true
+fi
+if [ -n "$COVER_WHY" ] && [ "$COVER_WHY" != off ]; then
+    echo "CarPlay cover art: not installed, $COVER_WHY."
 fi
 
 # ---- CarPlay map: keep it when the iPhone starts a route --------------------
@@ -2153,6 +2654,95 @@ if mount -uw "$APP_MOUNT" 2>/dev/null; then
         rm -f "$HIDE_NAV_MARKER"
     fi
     mount -ur "$APP_MOUNT" 2>/dev/null || true
+fi
+
+# ---- What the settings page shows --------------------------------------------
+# Its rows read the settings copy, so what this install worked out goes in as
+# plain lines: the offsets one by one, CarPlay's size and frame, and the
+# choices that were left to the car or the iPhone. Not in the owner's saved
+# lines: the next install works them out again.
+PAGE_LINES=
+page_line() { PAGE_LINES="$PAGE_LINES $1=$2"; }
+set -- `sed -n 's/^GAL_SECONDARY_INSETS=\([0-9]*\),\([0-9]*\),\([0-9]*\),\([0-9]*\)[ 	]*$/\1 \2 \3 \4/p' \
+    "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null | sed -n 1p`
+if [ $# -eq 4 ]; then
+    page_line CLUSTERMAP_AA_TOP $1; page_line CLUSTERMAP_AA_BOTTOM $2
+    page_line CLUSTERMAP_AA_LEFT $3; page_line CLUSTERMAP_AA_RIGHT $4
+fi
+page_line CLUSTERMAP_CARPLAY $CARPLAY_OK
+if [ "$CARPLAY_OK" -eq 1 ]; then
+    page_line CLUSTERMAP_CARPLAY_VIEW ${CP_VIEW:-iphone}
+    page_line CLUSTERMAP_CARPLAY_CARD_POSITION ${CP_CARD:-iphone}
+    for k in SPEEDLIMIT COMPASS ETA; do
+        v=`cp_setting $k`
+        case "$v" in yes|no) ;; *) v=iphone ;; esac
+        page_line CLUSTERMAP_CARPLAY_$k $v
+    done
+    page_line CLUSTERMAP_CARPLAY_HIDE_NAV ${HIDE_NAV:-0}
+    page_line CLUSTERMAP_CARPLAY_SCALE $CP_SCALE
+    page_line CLUSTERMAP_CARPLAY_FRAME ${CP_W}x${CP_H}:$CP_FRAME
+    page_line CLUSTERMAP_CARPLAY_TOP $SAFE_Y; page_line CLUSTERMAP_CARPLAY_BOTTOM $SAFE_B
+    page_line CLUSTERMAP_CARPLAY_LEFT $SAFE_X; page_line CLUSTERMAP_CARPLAY_RIGHT $SAFE_R
+fi
+# "routefix": the owner can add NavActiveIgnore and take it out again here. Not
+# where it goes on by itself, never goes on, or was on the unit before.
+if [ -r "$CARD_ROOT/lsd_jar.sh" ] && [ "$NAVIGNORE_NEVER" -eq 0 ] && [ "$AU57X_UNLISTED" -eq 0 ] &&
+   ! train_has "$PROFILES" "$TRAIN" navignore &&
+   ! sh "$CARD_ROOT/lsd_jar.sh" loaded CarPlayNavigationPatch.jar; then
+    if ! sh "$CARD_ROOT/lsd_jar.sh" loaded NavActiveIgnore.jar; then
+        page_line CLUSTERMAP_ADD_NAVIGNORE 0; HAS="$HAS routefix"
+    elif [ -f "$NAVIGNORE_MARKER" ]; then
+        page_line CLUSTERMAP_ADD_NAVIGNORE 1; HAS="$HAS routefix"
+    fi
+fi
+if [ "$OWN_FITS" = 1 ] && [ "$OWN_CAN" = 1 ]; then HAS="$HAS ownjava"; fi
+HAS=${HAS# }
+PAGE_OK=0
+if mount -uw "$APP_MOUNT" 2>/dev/null; then
+    if awk -v lines="$PAGE_LINES" -v has="$HAS" '
+        BEGIN { n = split(lines, l, " "); k["CLUSTERMAP_HAS"] = 1; for (i = 1; i <= n; i++) k[substr(l[i], 1, index(l[i], "=") - 1)] = 1 }
+        { t = $0; sub(/^[ \t]+/, "", t); e = index(t, "="); if (e > 1) { t = substr(t, 1, e - 1); sub(/[ \t]+$/, "", t); if (t in k) next } print }
+        END { for (i = 1; i <= n; i++) print l[i]; print "CLUSTERMAP_HAS=" has }' "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" \
+           > "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" 2>/dev/null &&
+       [ -s "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" ] &&
+       mv "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new" "$PRELOAD_WRITE_DIR/gal_dualscreen.conf"; then
+        chmod 644 "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" 2>/dev/null || true
+        PAGE_OK=1
+    else
+        rm -f "$PRELOAD_WRITE_DIR/gal_dualscreen.conf.new"
+    fi
+    mount -ur "$APP_MOUNT" 2>/dev/null || true
+fi
+if [ "$PAGE_OK" -ne 1 ]; then
+    echo "WARNING: the settings page may show some values as not set." >&2
+fi
+
+# ---- The unit's own copy of this package -------------------------------------
+# scripts/apply_setting.sh runs the installer from here when a setting on the
+# page needs it, with no card in. The uninstall removes the whole folder.
+if [ "$ON_UNIT" != 1 ]; then
+    UNIT_PKG_OK=0
+    if mount -uw "$APP_MOUNT" 2>/dev/null; then
+        rm -rf "$UNIT_PKG" 2>/dev/null
+        if mkdir -p "$UNIT_PKG/lib" "$UNIT_PKG/carplay" "$UNIT_PKG/thirdparty" "$UNIT_PKG/scripts"; then
+            UNIT_PKG_OK=1
+            for F in `unit_pkg_files`; do
+                if cp "$CARD_ROOT/$F" "$UNIT_PKG/$F" 2>/dev/null &&
+                   [ "`file_size "$UNIT_PKG/$F"`" = "`file_size "$CARD_ROOT/$F"`" ]; then
+                    chmod 755 "$UNIT_PKG/$F" 2>/dev/null || true
+                else
+                    UNIT_PKG_OK=0
+                fi
+            done
+        fi
+        if [ "$UNIT_PKG_OK" -ne 1 ]; then rm -rf "$UNIT_PKG" 2>/dev/null; fi
+        mount -ur "$APP_MOUNT" 2>/dev/null || true
+    fi
+    if [ "$UNIT_PKG_OK" -eq 1 ]; then
+        echo "Settings page: the unit keeps its own copy of the installer, so every setting works without the card."
+    else
+        echo "WARNING: could not keep a copy of the installer on the unit; some rows of the settings page will say so." >&2
+    fi
 fi
 
 # The install is complete: remember which package and which card file it

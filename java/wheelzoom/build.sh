@@ -32,6 +32,7 @@ mkdir -p "$T/classes"
 OURS=('de/audi/tghu/navi/app/map/CtxShown$ZoomUpdateDelayTimer.class' 'local/clustermap/WheelZoom.class'
       'local/clustermap/WheelKeys.class' 'local/clustermap/KeyTap.class'
       'local/clustermap/MediaText.class' 'local/clustermap/MediaText$Widgets.class'
+      'local/clustermap/MediaText$Own.class' 'local/clustermap/Scroller.class' 'local/clustermap/TitleCase.class'
       'local/clustermap/TelKey.class' 'local/clustermap/TelKeyFilter.class'
       'local/clustermap/CarKey.class' 'local/clustermap/CarKeyFilter.class'
       'local/clustermap/Hmi.class' 'local/clustermap/HmiJob.class'
@@ -55,8 +56,19 @@ else
     while IFS= read -r f; do SRCS+=("$f"); done < <(find "$HERE/src" "$HERE/stubs" -name '*.java' | sort)
     javac --release 8 -nowarn -encoding UTF-8 -d "$T/classes" "${SRCS[@]}"
     for c in "${OURS[@]}"; do
-        java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED \
-            "$ROOT/tools/StripFrames.java" "$T/classes/$c"
+        ASM_JAR=${ASM_JAR:-}
+        if [ -z "$ASM_JAR" ]; then
+          for _asm_candidate in /usr/share/java/asm.jar /usr/share/java/asm-all.jar /opt/gradle/lib/asm*.jar /usr/share/gradle/lib/asm*.jar; do
+            for f in $_asm_candidate; do [ -f "$f" ] && ASM_JAR=$f && break 2; done
+          done
+        fi
+        if [ -z "$ASM_JAR" ]; then
+          for f in /usr/local/*/candidates/*/*/lib/asm-[0-9]*.jar /usr/share/java/asm-[0-9]*.jar /opt/*/lib/asm-[0-9]*.jar "$HOME"/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/*/*/asm-[0-9]*.jar "$HOME"/.m2/repository/org/ow2/asm/*/asm-[0-9]*.jar; do
+            [ -f "$f" ] && ASM_JAR=$f && break
+          done
+        fi
+        [ -n "$ASM_JAR" ] && [ -f "$ASM_JAR" ] || { echo "ERROR: ASM jar not found; set ASM_JAR"; exit 1; }
+        java -cp "$ASM_JAR:$ROOT/tools" StripFrames "$T/classes/$c"
     done
     HOW="host javac, frames stripped"
 fi

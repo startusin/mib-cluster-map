@@ -68,28 +68,62 @@ esac
 GOT_WK=`sed -n 's/^CLUSTERMAP_WHEEL_KEYS=//p' $IC | head -1`; GOT_ACK=`sed -n 's/^GAL_ACK_EVERY_FRAME=//p' $IC | head -1`
 if [ "$GOT_WK/$GOT_ACK" = "$WANT_WK/$WANT_ACK" ]; then res install.auto_values PASS "$GOT_WK/$GOT_ACK"
 else res install.auto_values FAIL "wheel keys $GOT_WK (want $WANT_WK), ack $GOT_ACK (want $WANT_ACK)"; fi
+# The cockpit window (#290): an owner's GAL_PLAYER_WINDOW wins, then a
+# makewindow train's profile window (K0730 1440x454), then the listed one.
+GOT_WIN=`sed -n 's/^Cluster map window: \([0-9]*x[0-9]*\) .*/\1/p' /tmp/install.result | head -1`
+WANT_WIN=`echo " $CONF_EDIT " | sed -n 's/.* GAL_PLAYER_WINDOW=\([0-9]*x[0-9]*\) .*/\1/p'`
+if [ -z "$WANT_WIN" ]; then
+    case "`cat /net/rcc/dev/shmem/version.txt`" in
+        *_CN_AUG22_K0730*) WANT_WIN=1440x454 ;;
+        *) [ "${SIM_WIN:-none}" = none ] || WANT_WIN=$SIM_WIN ;;
+    esac
+fi
+if [ -z "$WANT_WIN" ]; then res install.window PASS "not listed: $GOT_WIN"
+elif [ "$GOT_WIN" = "$WANT_WIN" ]; then res install.window PASS "$GOT_WIN"
+else res install.window FAIL "window $GOT_WIN (want $WANT_WIN)"; fi
+# A deliberate size is kept from the player's correction (window_keep, #290):
+# only when the owner set GAL_PLAYER_WINDOW or the train is makewindow.
+GOT_KEEP=`cat /mnt/app/eso/lib/gal_dualscreen/window_keep 2>/dev/null`
+WANT_KEEP=`echo " $CONF_EDIT " | sed -n 's/.* GAL_PLAYER_WINDOW=\([0-9]*x[0-9]*\) .*/\1/p'`
+if [ -z "$WANT_KEEP" ]; then
+    case "`cat /net/rcc/dev/shmem/version.txt`" in *_CN_AUG22_K0730*) WANT_KEEP=1440x454 ;; esac
+fi
+if [ "$GOT_KEEP" = "$WANT_KEEP" ]; then res install.window_keep PASS "${GOT_KEEP:-none}"
+else res install.window_keep FAIL "window_keep '$GOT_KEEP' (want '$WANT_KEEP')"; fi
+# CarPlay's frame is even (#301: an odd 455 made the iPhone end every session).
+SIJ=/mnt/system/etc/eso/production/smartphone_integrator.json
+CPWH="`sed -n 's/.*ALTSCREEN111_WIDTH=\([0-9]*\).*/\1/p' $SIJ | head -1` `sed -n 's/.*ALTSCREEN111_HEIGHT=\([0-9]*\).*/\1/p' $SIJ | head -1`"
+if [ "$CPWH" = " " ]; then CPWH=; fi
+if [ -z "$CPWH" ]; then res install.carplay_even PASS "no CarPlay map here"
+else
+    set -- $CPWH
+    if [ `expr $1 % 2` = 0 ] && [ `expr $2 % 2` = 0 ]; then res install.carplay_even PASS "${1}x$2"
+    else res install.carplay_even FAIL "CarPlay frame ${1}x$2 is odd"; fi
+fi
 snap /tmp/snap1
 
 # 3. every file the install added is replaced by the next install (the stale
 #    jar of v1.2.7: a loaded file was never refreshed). Backups are meant to
 #    stay as first written.
 $T/cut -c35- /tmp/snap0 > /tmp/files0
-STALE=
+# The list goes in a file: as one growing variable it crashed this shell version
+# ("Memory fault") on two trains, in this test only.
+: > /tmp/stale
 for f in `$T/cut -c35- /tmp/snap1`; do
     grep -q -x -F "$f" /tmp/files0 && continue
     # NavActiveIgnore.jar: a loaded one may be the owner's own (M.I.B. toolbox
     # installs the same patch) and is left alone on purpose.
     case "$f" in */NavActiveIgnore.jar|*/.aacluster_*|*.original|*.before_*|*.owner.conf|*.bak|*backup*) continue ;; esac
-    echo stale-test-junk >> "$f"; STALE="$STALE $f"
+    echo stale-test-junk >> "$f"; echo "$f" >> /tmp/stale
 done
 run_update reinstall; expect reinstall CLUSTERMAP_INSTALL_OK
 snap /tmp/snap2
 BAD=
-for f in $STALE; do
+for f in `cat /tmp/stale`; do
     a=`sum /tmp/snap1 "$f"`; b=`sum /tmp/snap2 "$f"`
     [ "$a" = "$b" ] || BAD="$BAD ${f##*/}"
 done
-if [ -z "$BAD" ]; then res reinstall.refreshes_files PASS "`echo $STALE | wc -w` files"; else res reinstall.refreshes_files FAIL "kept the old copy:$BAD"; fi
+if [ -z "$BAD" ]; then res reinstall.refreshes_files PASS "`cat /tmp/stale | wc -l | sed 's/ //g'` files"; else res reinstall.refreshes_files FAIL "kept the old copy:$BAD"; fi
 # and a plain second install changes nothing more
 run_update again; expect again CLUSTERMAP_INSTALL_OK
 snap /tmp/snap3
@@ -116,6 +150,187 @@ LEFT=`grep -v -x -F -f /tmp/files0 /tmp/files4 | $T/tr '\n' ' '`
 echo "LEFT ${LEFT:-nothing}"
 # and an install after an uninstall
 run_update back; expect back CLUSTERMAP_INSTALL_OK
+# 4a. what the settings page hides its rows by: one CLUSTERMAP_HAS line, known words only
+HC=/mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf
+if [ -f $HC ]; then
+    HN=`grep '^CLUSTERMAP_HAS=' $HC | wc -l | sed 's/ //g'`
+    HV=`sed -n 's/^CLUSTERMAP_HAS=//p' $HC`
+    HB=
+    for w in $HV; do case $w in hwdecode|arrows|carplay|insets|routefix|ownjava) ;; *) HB="$HB $w" ;; esac; done
+    if [ "$HN" = 1 ] && [ -z "$HB" ]; then res facts.line PASS "$HV"; else res facts.line FAIL "lines=$HN unknown=$HB"; fi
+fi
+# 4b. the settings page's picture writer, from the unit's own copy (mib-settings' mset.sh
+# runs it as "writer KEY VALUE"): every size the installer listed as fitting is written
+# and reads back; 1080p may be refused while the decoder is software, and must say so.
+# Here, while the map package is installed (the menu loop below ends in turn-by-turn
+# mode on some trains, which removes it).
+PW=/mnt/app/eso/lib/gal_dualscreen/full_frame.sh
+PC=/mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf
+if [ -f $PW ]; then
+    cp $PC /tmp/writer_conf.bak; cp ${PC%.conf}.owner.conf /tmp/writer_own4b.bak 2>/dev/null || : > /tmp/writer_own4b.bak
+    for v in `sed -n 's/^CLUSTERMAP_PICTURE_FITS=//p' $PC | tail -1`; do
+        sh $PW CLUSTERMAP_PICTURE $v > /tmp/gem_writer_$v.out 2>&1; c=$?
+        got=`sed -n 's/^CLUSTERMAP_PICTURE=//p' $PC | tail -1`
+        if [ $c -eq 0 ] && [ "$got" = "$v" ]; then res writer.$v PASS -
+        elif [ $v = 1080p ] && grep -q 'hardware decoder' /tmp/gem_writer_$v.out; then res writer.$v PASS refused-sw-decoder
+        else res writer.$v FAIL "rc=$c got=$got `tail -1 /tmp/gem_writer_$v.out`"; fi
+        if N=`shell_noise /tmp/gem_writer_$v.out`; then res writer.$v.shell FAIL "`echo "$N" | head -2`"; fi
+    done
+    # put the installed state back for the menu tests below
+    cp /tmp/writer_conf.bak $PC; cp /tmp/writer_own4b.bak ${PC%.conf}.owner.conf; rm -f /tmp/writer_conf.bak /tmp/writer_own4b.bak
+else
+    res writer FAIL "full_frame.sh not on the unit"
+fi
+# 4c. every other row of the settings page, from the unit's own copy of the installer,
+# with the card out: each value is kept, read back once, and CarPlay's files follow.
+AW=/mnt/app/eso/lib/gal_dualscreen/pkg/scripts/apply_setting.sh
+OWN=/mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.owner.conf
+if [ -f $AW ]; then
+    pv() { sed -n "s/^$1=//p" $PC | tail -1; }
+    # The page's own setter and index, as the page runs them: from its card folder,
+    # outside /mnt/app. A row whose index line forgets the writer fails here.
+    MS=/opt/page; mkdir -p $MS/apps
+    cp $PKG/settings/vw/mset.sh $MS/; cp $PKG/settings/vw/apps/*.idx $MS/apps/
+    # aw NAME KEY VALUE [ok|no]
+    aw() {
+        AW_OLD=`pv $2`
+        : > /tmp/clustermap_apply.log
+        sh $MS/mset.sh set mib-cluster-map $2 $3 > /tmp/gem_apply_$1.out 2>&1; c=$?
+        if [ -z "${4:-}" ] && ! grep -q "^W $2 $AW\$" $MS/apps/mib-cluster-map.idx; then res apply.$1.writer FAIL "no W line for $2"; fi
+        if N=`shell_noise /tmp/gem_apply_$1.out /tmp/clustermap_apply.log`; then res apply.$1.shell FAIL "`echo "$N" | head -2`"; fi
+        if [ "${4:-ok}" = no ]; then
+            if [ $c -ne 0 ] && [ "`pv $2`" = "$AW_OLD" ]; then res apply.$1 PASS refused; else res apply.$1 FAIL "rc=$c now=`pv $2`, was $AW_OLD"; fi
+        elif [ $c -eq 0 ] && [ "`pv $2`" = "$3" ] && [ "`grep -c "^$2=" $PC`" = 1 ]; then res apply.$1 PASS -
+        else res apply.$1 FAIL "rc=$c now=`pv $2`: `tail -1 /tmp/gem_apply_$1.out`"; fi
+    }
+    mv $PKG $CARD/ClusterMap.out
+    snap /tmp/snapw0
+    cp $PC /tmp/writer_conf.bak; cp $OWN /tmp/writer_own.bak 2>/dev/null || : > /tmp/writer_own.bak
+    AT=`pv CLUSTERMAP_AA_TOP`; AL=`pv CLUSTERMAP_AA_LEFT`
+    AN=`expr $AT + 1`
+    aw aa_top CLUSTERMAP_AA_TOP $AN
+    aw aa_toobig CLUSTERMAP_AA_TOP 400 no
+    aw aa_junk CLUSTERMAP_AA_LEFT 1x no
+    WANT="$AN,`pv CLUSTERMAP_AA_BOTTOM`,$AL,`pv CLUSTERMAP_AA_RIGHT`"
+    if [ "`pv GAL_SECONDARY_INSETS`" = "$WANT" ] && grep -q "^GAL_SECONDARY_INSETS=$WANT\$" $OWN; then res apply.aa_insets PASS "$WANT"
+    else res apply.aa_insets FAIL "`pv GAL_SECONDARY_INSETS`, want $WANT"; fi
+    NV=/mnt/app/root/mibr-carplay111
+    if [ "`pv CLUSTERMAP_CARPLAY`" = 1 ]; then
+        aw view_map CLUSTERMAP_CARPLAY_VIEW map
+        aw card_left CLUSTERMAP_CARPLAY_CARD_POSITION left
+        aw speed_no CLUSTERMAP_CARPLAY_SPEEDLIMIT no
+        aw compass_yes CLUSTERMAP_CARPLAY_COMPASS yes
+        aw hidenav_1 CLUSTERMAP_CARPLAY_HIDE_NAV 1
+        if [ "`cat $NV-nav.surface`/`cat $NV-nav.maneuverLayout`/`cat $NV-nav.showSpeedLimit`/`cat $NV-nav.showCompass`" = map/left/no/yes ] &&
+           [ -f $NV-nav-query.enabled ] && [ -f /mnt/app/eso/lib/gal_dualscreen/carplay_hide_nav ]; then res apply.cp_files PASS -
+        else res apply.cp_files FAIL "`ls $NV-nav* | $T/tr '\n' ' '`"; fi
+        aw cp_top CLUSTERMAP_CARPLAY_TOP 30
+        if grep -q '^y=30$' $NV-safearea.conf; then res apply.cp_safearea PASS -; else res apply.cp_safearea FAIL "`cat $NV-safearea.conf | $T/tr '\n' ' '`"; fi
+        aw cp_toobig CLUSTERMAP_CARPLAY_LEFT 1900 no
+        # through the installer: the choices above must survive it
+        aw cp_scale CLUSTERMAP_CARPLAY_SCALE 130
+        if grep -q 'ALTSCREEN111_WIDTH_MM=260' $SIJ; then res apply.cp_scale_config PASS -; else res apply.cp_scale_config FAIL "not in the start-up"; fi
+        if [ "`pv CLUSTERMAP_CARPLAY_VIEW`/`cat $NV-nav.surface`/`pv CLUSTERMAP_CARPLAY_HIDE_NAV`" = map/map/1 ]; then res apply.kept PASS -
+        else res apply.kept FAIL "`pv CLUSTERMAP_CARPLAY_VIEW`/`pv CLUSTERMAP_CARPLAY_HIDE_NAV`"; fi
+        aw cp_off CLUSTERMAP_CARPLAY 0
+        if grep -q libcarplay_cluster.so $SIJ; then res apply.cp_off_config FAIL "still in the start-up"; else res apply.cp_off_config PASS -; fi
+        aw cp_on CLUSTERMAP_CARPLAY 1
+        if grep -q libcarplay_cluster.so $SIJ; then res apply.cp_on_config PASS -; else res apply.cp_on_config FAIL "not in the start-up"; fi
+    fi
+    case " `pv CLUSTERMAP_HAS` " in *" routefix "*)
+        aw routefix_1 CLUSTERMAP_ADD_NAVIGNORE 1
+        if grep -v '^[ 	]*#' /mnt/app/eso/hmi/lsd/lsd.sh | grep -q NavActiveIgnore || [ -f /mnt/app/eso/hmi/lsd/jars/NavActiveIgnore.jar ]; then res apply.routefix_in PASS -
+        else res apply.routefix_in FAIL "not loaded"; fi
+        aw routefix_0 CLUSTERMAP_ADD_NAVIGNORE 0
+        if [ -f /mnt/app/eso/hmi/lsd/jars/NavActiveIgnore.jar ]; then res apply.routefix_out FAIL "jar left"; else res apply.routefix_out PASS -; fi ;;
+    esac
+    case " `pv CLUSTERMAP_HAS` " in *" arrows "*)
+        aw arrows_1 CLUSTERMAP_KEEP_ARROWS 1
+        aw arrows_0 CLUSTERMAP_KEEP_ARROWS 0
+        L=/mnt/app/eso/hmi/lsd
+        # as before: the same markers and the same jar (the owner's own, where there was one)
+        if [ "`grep 'aacluster_tbt\|/VCAndroidAuto.jar$' /tmp/snapw0`" != "`snap /tmp/snapa; grep 'aacluster_tbt\|/VCAndroidAuto.jar$' /tmp/snapa`" ]; then
+            res apply.arrows_out FAIL "`grep 'aacluster_tbt\|/VCAndroidAuto.jar$' /tmp/snapa | $T/tr '\n' ' '`"
+        else res apply.arrows_out PASS -; fi ;;
+    esac
+    # the add-ons with their own jar: in with the switch, out with it, the decoder's
+    # setting put back, and refused with nothing changed where they don't fit
+    OJ=/mnt/app/eso/hmi/lsd
+    # loaded: a line in lsd.sh, or the file where lsd.sh takes the whole jars folder
+    oj() {
+        if grep -q 'find \$BASE_DIR/lsd/jars' $OJ/lsd.sh; then [ -f $OJ/jars/$1 ]
+        else grep -v '^[ 	]*#' $OJ/lsd.sh | grep -q "/$1"; fi
+    }
+    for o in SPEED_BADGE:ClusterMapSpeed.jar AA_TOUCH_CURSOR:ClusterMapAaTouch.jar SOFTKEY_DPAD:ClusterMapSoftkeys.jar AA_INPUT_LOG:ClusterMapAaTouch.jar; do
+        ok=CLUSTERMAP_${o%%:*}; oj_=${o#*:}; OD=`pv GAL_PLAYER_NVSS_DIRECT`
+        case " `pv CLUSTERMAP_HAS` " in
+            *" ownjava "*)
+                aw own_${o%%:*}_1 $ok 1
+                if oj $oj_ && oj ClusterMapStart.jar; then res apply.own_${o%%:*}_in PASS -; else res apply.own_${o%%:*}_in FAIL "$oj_ not loaded"; fi
+                if [ $ok = CLUSTERMAP_SPEED_BADGE ]; then
+                    if [ "`pv GAL_PLAYER_NVSS_DIRECT`" = 0 ]; then res apply.own_direct PASS -; else res apply.own_direct FAIL "`pv GAL_PLAYER_NVSS_DIRECT`"; fi
+                fi
+                aw own_${o%%:*}_0 $ok 0
+                if oj $oj_ || [ -f $OJ/jars/$oj_ ] || [ -f $OJ/jars_off/$oj_ ] || [ -f $OJ/jars/ClusterMapStart.jar ]; then res apply.own_${o%%:*}_out FAIL "$oj_ or ClusterMapStart.jar left"; else res apply.own_${o%%:*}_out PASS -; fi
+                if [ $ok = CLUSTERMAP_SPEED_BADGE ]; then
+                    if [ "`pv GAL_PLAYER_NVSS_DIRECT`" = "${OD:-1}" ] && [ ! -f /mnt/app/eso/lib/gal_dualscreen/speed_badge_direct.mark ]; then res apply.own_direct_back PASS -
+                    else res apply.own_direct_back FAIL "now `pv GAL_PLAYER_NVSS_DIRECT`, was ${OD:-not set}"; fi
+                fi ;;
+            *)
+                aw own_${o%%:*}_refused $ok 1 no
+                if [ -f /mnt/app/eso/lib/gal_dualscreen/speed_badge_direct.mark ] || oj $oj_; then res apply.own_${o%%:*}_nothing FAIL "left behind"; else res apply.own_${o%%:*}_nothing PASS -; fi ;;
+        esac
+    done
+    # the two reset buttons: back to exactly what the install worked out
+    sh $MS/mset.sh set mib-cluster-map GAL_SECONDARY_DPI 201 > /tmp/gem_apply_dpi.out 2>&1
+    sizes() { grep -E '^(GAL_SECONDARY_DPI|GAL_SECONDARY_INSETS|CLUSTERMAP_AA_[A-Z]*|CLUSTERMAP_CARPLAY_(SCALE|FRAME|FRAME_SCALE|INSETS|INSETS_PX|TOP|BOTTOM|LEFT|RIGHT))=' $1 | $T/sort; }
+    if [ "`pv GAL_SECONDARY_DPI`" = 201 ]; then res apply.dpi PASS -; else res apply.dpi FAIL "`tail -1 /tmp/gem_apply_dpi.out`"; fi
+    for r in aareset cpreset; do
+        sh $MS/mset.sh run mib-cluster-map $r > /tmp/gem_apply_$r.out 2>&1; c=$?
+        if [ $c -eq 0 ]; then res apply.$r PASS "`tail -1 /tmp/gem_apply_$r.out`"; else res apply.$r FAIL "rc=$c `tail -1 /tmp/gem_apply_$r.out`"; fi
+    done
+    sizes /tmp/writer_conf.bak > /tmp/sizes0; sizes $PC > /tmp/sizes1
+    if $T/cmp -s /tmp/sizes0 /tmp/sizes1; then res apply.reset PASS -; else res apply.reset FAIL "`$T/diff /tmp/sizes0 /tmp/sizes1 | grep '^[<>]' | $T/tr '\n' ' '`"; fi
+    aw aa_top_again CLUSTERMAP_AA_TOP $AN
+    # An installer that stops: the setting and the unit go back.
+    mv /bin/cp /bin/cp.sim
+    { echo '#!/bin/sh'; echo 'for a; do last=$a; done'
+      echo 'case "$last" in */gal_dualscreen/profiles.conf) echo "cp: $last: No space left on device" >&2; exit 1 ;; esac'
+      echo 'exec /bin/cp.sim "$@"'; } > /bin/cp; chmod 755 /bin/cp
+    KA=`pv CLUSTERMAP_KEEP_ARROWS`
+    aw stopped CLUSTERMAP_KEEP_ARROWS `expr 1 - $KA` no
+    mv -f /bin/cp.sim /bin/cp
+    # a card install with the shipped file keeps what the page set
+    mv $CARD/ClusterMap.out $PKG
+    run_update afterpage; expect afterpage CLUSTERMAP_INSTALL_OK
+    if [ "`pv GAL_SECONDARY_INSETS`" = "$WANT" ]; then res apply.survives_install PASS -; else res apply.survives_install FAIL "`pv GAL_SECONDARY_INSETS`, want $WANT"; fi
+    # back to the state before, for the menu tests below
+    cp /tmp/writer_own.bak $OWN; run_update pageback; expect pageback CLUSTERMAP_INSTALL_OK
+    snap /tmp/snapw1
+    grep -v 'gal_dualscreen.conf\|owner.conf\|lsd.sh.before_\|before_update' /tmp/snapw0 > /tmp/snapw0.f; grep -v 'gal_dualscreen.conf\|owner.conf\|lsd.sh.before_\|before_update' /tmp/snapw1 > /tmp/snapw1.f
+    # the settings themselves: the same active lines, in any order
+    grep '^[A-Z]' /tmp/writer_conf.bak | $T/sort > /tmp/wconf0; grep '^[A-Z]' $PC | $T/sort > /tmp/wconf1
+    if $T/cmp -s /tmp/wconf0 /tmp/wconf1; then res apply.conf_undone PASS -
+    else res apply.conf_undone FAIL "`$T/diff /tmp/wconf0 /tmp/wconf1 | grep '^[<>]' | head -6 | $T/tr '\n' ' '`"; fi
+    if $T/cmp -s /tmp/snapw0.f /tmp/snapw1.f; then res apply.undone PASS -
+    else res apply.undone FAIL "`$T/diff /tmp/snapw0.f /tmp/snapw1.f | grep '^[<>]' | $T/cut -c37- | $T/sort -u | head -5 | $T/tr '\n' ' '`"; fi
+else
+    res apply FAIL "apply_setting.sh not on the unit"
+fi
+# 4d. an uninstall with the add-ons on takes their jars along, and nothing else stays of them
+if grep -q '^CLUSTERMAP_HAS=.*ownjava' $PC 2>/dev/null; then
+    cp $OWN /tmp/own4d.bak 2>/dev/null || : > /tmp/own4d.bak
+    for k in SPEED_BADGE AA_TOUCH_CURSOR SOFTKEY_DPAD; do echo "CLUSTERMAP_$k=1" >> $OWN; done
+    run_update ownon; expect ownon CLUSTERMAP_INSTALL_OK
+    OL=/mnt/app/eso/hmi/lsd
+    if [ -f $OL/jars/ClusterMapStart.jar ] && [ -f $OL/jars/ClusterMapSpeed.jar ] && [ -f $OL/jars/ClusterMapAaTouch.jar ] && [ -f $OL/jars/ClusterMapSoftkeys.jar ]; then res own.all_in PASS -
+    else res own.all_in FAIL "`ls $OL/jars | grep ClusterMap | $T/tr '\n' ' '`"; fi
+    : > "$PKG/UNINSTALL.txt"; run_update ownoff; rm -f "$PKG/UNINSTALL.txt"
+    OB=`ls $OL/jars $OL/jars_off 2>/dev/null | grep 'ClusterMap\(Start\|Speed\|AaTouch\|Softkeys\)' | $T/tr '\n' ' '`
+    if [ -z "$OB" ] && ! grep -q 'ClusterMapStart\|ClusterMapSpeed\|ClusterMapAaTouch\|ClusterMapSoftkeys' $OL/lsd.sh; then res own.uninstalled PASS -; else res own.uninstalled FAIL "left: $OB"; fi
+    run_update ownback; expect ownback CLUSTERMAP_INSTALL_OK
+    cp /tmp/own4d.bak $OWN; run_update ownplain; expect ownplain CLUSTERMAP_INSTALL_OK
+fi
 # 5. the green menu scripts, as the menu starts them
 for s in status opt_hw_on opt_hw_off opt_keepmap_on opt_keepmap_off opt_map_off opt_map_on opt_stats_on opt_stats_off \
          opt_theme_dark opt_theme_light opt_theme_auto full_frame_on full_frame_off full_frame_720p full_frame_1080p \
@@ -126,9 +341,53 @@ for s in status opt_hw_on opt_hw_off opt_keepmap_on opt_keepmap_off opt_map_off 
     if N=`shell_noise /tmp/gem_$s.out`; then res gem.$s.shell FAIL "`echo "$N" | head -2`"; fi
 done
 sh $PKG/GEM/install.sh > /tmp/gem_install.out 2>&1; echo "CODE install $?"
+# 5a. CarPlay's switches: each saves its line and installs again; the last choice holds.
+for s in carplay_view_map carplay_card_top carplay_keepmap_on carplay_view_full carplay_card_iphone carplay_keepmap_off \
+         carplay_view_card carplay_card_left carplay_card_right; do
+    sh $PKG/GEM/$s.sh > /tmp/gem_$s.out 2>&1; echo "CODE $s $?"
+    if N=`shell_noise /tmp/gem_$s.out`; then res gem.$s.shell FAIL "`echo "$N" | head -2`"; fi
+done
+cp_line() {   # $1 key, $2 value: one active line, in the installed file and the saved choices
+    for f in $PC /mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.owner.conf; do
+        n=`grep -c "^CLUSTERMAP_CARPLAY_$1=" $f`
+        if [ "$n" = 1 ] && grep -q "^CLUSTERMAP_CARPLAY_$1=$2\$" $f; then :; else echo "$f: $n lines of $1"; fi
+    done
+}
+N="`cp_line VIEW card; cp_line CARD_POSITION right; cp_line HIDE_NAV 0`"
+if [ -z "$N" ]; then res gem.carplay_choices PASS -; else res gem.carplay_choices FAIL "$N"; fi
 if N=`shell_noise /tmp/gem_install.out`; then res gem.install.shell FAIL "`echo "$N" | head -2`"; fi
 
+# 5b. the settings page: not there after an install, on and off by its own switch, and the
+#     uninstall takes it along. Only on cards that carry it.
+L=/mnt/app/eso/hmi/lsd
+settings_there() { [ -f $L/jars/MibSettings.jar ] || [ -d $L/mibsettings ] || grep -q 'mib-settings' $L/lsd.sh; }
+if [ -d $PKG/settings ]; then
+    if settings_there; then res settings.off_by_default FAIL "installed without asking"; else res settings.off_by_default PASS -; fi
+    snap /tmp/snaps0
+    sh $PKG/GEM/opt_settings_on.sh > /tmp/gem_settings_on.out 2>&1
+    if grep -q 'not made for this firmware' /tmp/gem_settings_on.out; then
+        snap /tmp/snaps1
+        if $T/cmp -s /tmp/snaps0 /tmp/snaps1; then res settings.refused PASS -; else res settings.refused FAIL "unit files changed"; fi
+    else
+        if grep -q '^MSET_INSTALL_OK' /tmp/gem_settings_on.out && [ -f $L/mibsettings/BY_CLUSTERMAP ]; then res settings.on PASS -
+        else res settings.on FAIL "`tail -3 /tmp/gem_settings_on.out`"; fi
+        sh $PKG/GEM/opt_settings_off.sh > /tmp/gem_settings_off.out 2>&1
+        snap /tmp/snaps1
+        if settings_there; then res settings.off FAIL "still there"; else res settings.off PASS -; fi
+        $T/diff /tmp/snaps0 /tmp/snaps1 | grep '^[<>]' > /tmp/settings_diff
+        if [ -s /tmp/settings_diff ]; then res settings.restores FAIL "`$T/cut -c37- /tmp/settings_diff | $T/tr '\n' ' '`"; else res settings.restores PASS -; fi
+        # from its own card: neither the switch nor the uninstall removes it
+        mkdir -p $L/mibsettings; sh $PKG/GEM/opt_settings_off.sh > /tmp/gem_settings_own.out 2>&1
+        if [ -d $L/mibsettings ]; then res settings.own_card_kept PASS -; else res settings.own_card_kept FAIL removed; fi
+        rmdir $L/mibsettings
+        sh $PKG/GEM/opt_settings_on.sh >> /tmp/gem_settings_on.out 2>&1
+    fi
+    if N=`shell_noise /tmp/gem_settings_*.out`; then res settings.shell FAIL "`echo "$N" | head -2`"; fi
+fi
 sh $PKG/GEM/uninstall.sh > /tmp/gem_uninstall.out 2>&1; echo "CODE uninstall $?"
+if [ -d $PKG/settings ]; then
+    if settings_there; then res settings.uninstalled FAIL "left behind"; else res settings.uninstalled PASS -; fi
+fi
 if N=`shell_noise /tmp/gem_uninstall.out`; then res gem.uninstall.shell FAIL "`echo "$N" | head -2`"; fi
 
 # 6-10: every state a unit can be left in (#66). The unit is uninstalled here.
@@ -193,5 +452,42 @@ cp /out/before/smartphone_integrator.json $PKG/backups/smartphone_integrator.jso
 expect badbak CLUSTERMAP_UNINSTALL_OK
 if [ "`$T/md5sum < $CFG`" = "`$T/md5sum < /out/before/smartphone_integrator.json`" ]; then res badbak.restored PASS -
 else res badbak.restored FAIL "config differs from before the install"; fi
+# 12. CarPlay cover art (CLUSTERMAP_CARPLAY_COVER), uninstalled before: only
+#     beside a track-info jar that has the class, gone when switched off, and
+#     gone with an uninstall. The card's jars are stand-ins from here on.
+COVER_BIN=/mnt/app/eso/lib/gal_dualscreen/carplay_cover
+setconf() { sed "s|^#*$1=.*|$1=$2|" $PKG/gal_dualscreen.conf > /tmp/conf.new && cp /tmp/conf.new $PKG/gal_dualscreen.conf; }
+jars() { for j in $PKG/thirdparty/VCAndroidAuto*.jar; do echo "$1" > $j; done; }
+gone() { if [ -f $COVER_BIN ]; then res "$1" FAIL "carplay_cover is there"; else res "$1" PASS -; fi; }
+setconf CLUSTERMAP_MUSIC_INFO 1; setconf CLUSTERMAP_CARPLAY_COVER 1
+jars "a build without it"
+run_update cover_oldjar; expect cover_oldjar CLUSTERMAP_INSTALL_OK
+expect cover_oldjar "CarPlay cover art: not installed"
+gone cover_oldjar.absent
+jars "a build with CarPlayCover.class"
+run_update cover; expect cover CLUSTERMAP_INSTALL_OK
+# Only a jar lsd.sh starts counts: one that is just lying there shows nothing
+# (a unit with its owner's own older jar loaded keeps that one).
+CVJ=/mnt/app/eso/hmi/lsd; CVLOADED=; CVDISK=
+for j in VCAndroidAuto.jar VCAndroidAutoMusic.jar VCAndroidAutoTurns.jar; do
+    grep -q CarPlayCover $CVJ/jars/$j 2>/dev/null || continue
+    CVDISK="$CVDISK $j"
+    if grep -v '^[ 	]*#' $CVJ/lsd.sh | grep -q "lsd/jars/$j"; then CVLOADED="$CVLOADED $j"; fi
+done
+echo "cover: jars with CarPlayCover on the unit:${CVDISK:- none}; loaded:${CVLOADED:- none}"
+if [ -n "$CPWH" ] && [ -n "$CVLOADED" ]; then
+    expect cover "CarPlay cover art: on"
+    if [ -x $COVER_BIN ] && $T/cmp -s $PKG/carplay/carplay_cover $COVER_BIN; then res cover.installed PASS -
+    else res cover.installed FAIL "carplay_cover missing or not the card's"; fi
+else
+    expect cover "CarPlay cover art: not installed"
+    gone cover.absent
+fi
+setconf CLUSTERMAP_CARPLAY_COVER 0
+run_update cover_off; expect cover_off CLUSTERMAP_INSTALL_OK; gone cover_off.removed
+setconf CLUSTERMAP_CARPLAY_COVER 1
+run_update cover_on; expect cover_on CLUSTERMAP_INSTALL_OK
+: > "$PKG/UNINSTALL.txt"; run_update cover_un; rm -f "$PKG/UNINSTALL.txt"
+expect cover_un CLUSTERMAP_UNINSTALL_OK; gone cover_un.removed
 mkdir -p /out && cp /tmp/*.out /tmp/*.result /tmp/snap* /tmp/stub_calls.txt /out/ 2>/dev/null
 echo "SCENARIOS-DONE"

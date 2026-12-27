@@ -6,6 +6,9 @@ The goal is one package that puts the phone's map on the cluster for both
 phone types. Only one phone projects at a time, so the two only have to share
 the cluster, never use it at once.
 
+The MMI touchpad can be a cursor in CarPlay too, off by default:
+[how to switch it on](Settings.md#touchpad-cursor-settings).
+
 ## Design
 
 Android Auto already reaches the cluster like this:
@@ -144,8 +147,9 @@ a smaller, denser UI ([ipaifix/mst2-carplay-scale](https://github.com/ipaifix/ms
 many percent larger: above 100 the text, icons and card get smaller and more
 map fits; below 100 they get larger. The frame stays the window's size, so it
 costs no decoding time. On a SEAT, 130 declares 260x96 mm for the 1010x376
-window. Whether iOS treats the cluster display like the main screen here
-still has to be shown on a car.
+window. Whether iOS treats the cluster display like the main screen here is
+open: on a SEAT `P4709` with Google Maps, 300x111 mm instead of 200x74 changed
+neither the card nor the text by a pixel (cockpit screenshots, 2026-12-19).
 
 `CLUSTERMAP_CARPLAY_FRAME_SCALE=<percent>` (100 to 200) is the beta13 way,
 kept as an option: the iPhone is asked for a larger frame and the player
@@ -225,6 +229,16 @@ the replaced class, every reference, and the 6 methods it calls by name
 installer adds it only with `CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1` (or `reverse`),
 never with `auto` (`WHEELZOOM_TRY_SIZES` in enable_hook.sh).
 
+The US A6/A7 C7.5 `P3237` (`lsd.jxe` 44046185 bytes, BizzyDave #230) passes
+the same check from v1.2.21. Every class and member that the wheel keys, TEL
+key and media title look up by name is there as on `K3663`, and the replaced
+class differs from `K3663`'s only in its log-message numbers. The same jar
+carries those features, so `CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1` adds it there
+too, and then `CLUSTERMAP_WHEEL_KEYS`, `CLUSTERMAP_MEDIA_TEXT_*` and
+`CLUSTERMAP_TEL_KEY` can be tried
+([Settings](Settings.md)). Their button numbers can't be checked without a
+car: start with `CLUSTERMAP_WHEEL_KEYS=log`. Not car-tested yet.
+
 The Chinese A6/A7 C7.5 (`MHI2_CN_AU57x_K1006_2`, `lsd.jxe` 43229093 bytes)
 runs another navigation (`de/audi/tghu/navasia`) with no `CtxShown`, so
 that jar has nothing to replace there. `ClusterMapNavAsiaZoom.jar`
@@ -254,6 +268,37 @@ until the next boot. Car-tested on an A7 C7.5 (`MHI2_ER_AU57x_K3663_1`,
 zooms the CarPlay map on the cockpit, and the car's own map as before
 without CarPlay. Whether every navigation app follows the command as Apple
 Maps does is up to the app.
+
+### Steering-wheel zoom (VW navigation)
+
+On `MHI2_ER_SKG13_P4526` (Skoda, MIB2 High with a Virtual Cockpit) the
+roller zooms the CarPlay map too. The VW navigation hands every cockpit
+roller event (one step up or down, held up or down, a press) to the state
+of its cockpit-map state machine that is active while the map shows in the
+cockpit, `MapViewerKombiStateVisible`. `ClusterMapVWWheelZoom.jar`
+(`java/vwwheelzoom`, train word `vwwheelzoom`) replaces that state with this
+project's own: while the CarPlay stream is up, a single step goes the `MZ01`
+way above (the jar carries `java/wheelzoom`'s `WheelZoom`); everything else,
+and every step without CarPlay, does what the stock state does (zoom step,
+continuous zoom while held, auto zoom on a press). It reaches the stock
+navigation by name through reflection and compiles against `stubs/`, so no
+stock code is in the repository or the jar.
+
+The installer adds it only where `/ifs/lsd.jxe` is the 55840933-byte MU1440
+build; `tests/vwwheelzoom_check.sh <lsd.jar>` checks the jar against that
+build's converted `lsd.jar` (the replaced class's members, every reference,
+every member reached by name, bytecode verification) and
+`tests/vwwheelzoom_logic_test.sh` runs it against stand-ins, including the
+datagrams to the hook. `CLUSTERMAP_CARPLAY_WHEEL_ZOOM=reverse` and `=0`,
+`/tmp/clustermap-wheelzoom.log` and `touch /tmp/clustermap-wheelzoom-off`
+work as above. Car-tested on a Superb III 2020 (790 MOST cockpit): Apple Maps
+and Google Maps follow the roller; Waze ignores CarPlay's zoom command.
+
+Three more builds have the same `MapViewerKombiStateVisible`, code for code,
+and pass `tests/vwwheelzoom_check.sh`: VW Golf `P4521` (MU1367, lsd.jxe
+55840541 bytes), SEAT `K4522` (55631081) and the Chinese VW48x `P1102`
+(55915411). No car has run it there yet, so it goes on only with
+`CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1` (or `reverse`), never with `auto`.
 
 ### Cockpit map view (Audi A6/A7 C7.5)
 
@@ -286,9 +331,9 @@ cockpit "graphics lost" report (GfxState 0) on as available while the
 CarPlay map is being swapped; the RS7 never sent one, so that part is not
 car-tested.
 
-Off by default (car-tested on one RS7 so far): `CLUSTERMAP_CARPLAY_GFX_KEEP=1`
-adds it, and only on a train marked `gfxkeep` in `profiles.conf` whose
-`/ifs/lsd.jxe` is the 44688282-byte MU1425 build. Uninstall removes it, and
+Added only on a train marked `gfxkeep` in `profiles.conf` whose
+`/ifs/lsd.jxe` is the 44688282-byte MU1425 build;
+`CLUSTERMAP_CARPLAY_GFX_KEEP=0` leaves it out, uninstall removes it, and
 `touch /tmp/clustermap-gfxkeep-off` stops it until the next boot.
 `tests/gfxkeep_logic_test.sh` runs it against stand-ins of the stock classes
 (`tests/gfxkeep_fakes`) in another class loader. Every step, the unit's
@@ -351,6 +396,20 @@ RGD inactive [stock] (route ended (route_state=0, prev=0, support=-1)): clearing
 `tests/rgd_bridge_test.sh` runs the mapping and the reader against
 stand-ins of the stock classes; `tests/gfxkeep_check.sh` checks the jar
 against a converted stock `lsd.jar`, which is not in the repository.
+
+<a id="cover-art"></a>
+### Cover art on the media page (VW, SEAT, Skoda)
+
+The iPhone sends each track's cover over iAP2 and the unit's iPod driver keeps
+it, but CarPlay never asks for it. With `CLUSTERMAP_CARPLAY_COVER=1`,
+`carplay_cluster.sh` starts `carplay_cover` (`carplay/cover/`). It reads the
+cover through the unit's own `libiap2client.so.1`, writes a 256x256 PNG to
+`/var/app/icab/tmp` and names it in `/tmp/clustermap-cover`. The track-info jar
+(class `CarPlayCover`) hands it to the cockpit with a new track number; without
+one the cockpit shows no cover. Failures are in `/tmp/clustermap-cover.log`.
+
+A cover the car's own media player still holds (SD card, USB) comes first.
+Test without a car: `bash tests/carplay_cover_test.sh`.
 
 ### Delay
 

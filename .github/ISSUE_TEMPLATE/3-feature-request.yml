@@ -1,0 +1,34 @@
+name: 'Feature request'
+description: 'Something you would like it to do.'
+labels: ['idea']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in your own language if that is easier.
+
+        Please check [Features](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/Features.md) first: it lists what is done, planned and not possible.
+  - type: input
+    id: car
+    attributes:
+      label: 'Car and firmware train'
+      description: '[How to find your train](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#find-train)'
+      placeholder: 'Skoda Superb 2019, MHI2_ER_SKG13_P4526'
+    validations:
+      required: true
+  - type: dropdown
+    id: phone
+    attributes:
+      label: 'Phone'
+      options:
+        - 'Android Auto'
+        - 'CarPlay'
+        - 'Both'
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 'What would you like?'
+    validations:
+      required: true

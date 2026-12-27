@@ -26,7 +26,7 @@ import hashlib, json, os, re, subprocess, sys, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = os.path.join(HERE, "..", "thirdparty", "mib2-toolbox", "metainfo2_signed_header.bin")
-REPO = "MacsInSpace/mib-cluster-map"
+REPO = "mib2h/mib2h-cluster-map"
 fails = []
 
 
@@ -70,6 +70,14 @@ def contents(zpath):
     common = s.get("common", [{}])[-1]
     version = re.sub(r"^MIB Cluster Map ", "", common.get("release", ""))
     print("     release %r" % common.get("release"))
+
+    # The licensed third-party jars every release ships (thirdparty/ in the
+    # repository). PR #253 once removed them from git and the build went on
+    # without them; a package without them has no Android Auto interface.
+    for jar in ("VCAndroidAuto.jar", "VCAndroidAutoMusic.jar", "VCAndroidAutoMusic_K3342.jar",
+                "VCAndroidAutoTurns.jar", "VCAndroidAutoTurns_K3342.jar",
+                "NavActiveIgnore.jar", "NavActiveIgnore_Audi.jar"):
+        check("ClusterMap/thirdparty/" + jar in names, "third-party %s present" % jar)
 
     script = read("ClusterMap/final/finalScript.sh")
     check(script is not None and common.get("FinalScript") == "./ClusterMap/final/finalScript.sh",

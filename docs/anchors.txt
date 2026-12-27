@@ -4,8 +4,10 @@ aftermarket-box
 analogue-cluster
 apps
 arrows-only
+black-at-start
 car-key
 carplay-cars
+carplay-cover
 carplay-home
 carplay-map
 carplay-off
@@ -14,6 +16,7 @@ carplay-switch
 carplay-zoom
 change-setting
 cockpit-views
+cover-art
 day-night
 fault-code
 find-train
@@ -48,6 +51,7 @@ no-guidance-extras
 no-other-platforms
 no-overview
 no-rear-camera
+no-reboot
 no-svm
 no-tt
 no-video
@@ -66,17 +70,21 @@ np-waze-day
 older-firmware
 other-units
 primary-dpi
+radio-tab
 rear-camera
 retrofit
 send-logs
 setting-ignored
 sharper-map
 smoothness
+softkey-dpad
+speed-badge
 speed-limits
 state
 supported
 switch-map
 tel-key
+todo-audi-carplay-cover
 todo-audi-music
 todo-carplay-cover
 todo-carplay-hud
@@ -87,6 +95,7 @@ todo-k3342-carplay-track
 todo-k3342-music
 todo-map-switch
 todo-vw-wheel-zoom
+touchpad-cursor
 turn-arrows
 turn-info
 uninstall

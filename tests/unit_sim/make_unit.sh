@@ -22,7 +22,9 @@ for j in `sed -n 's|.*lsd/jars/\([A-Za-z0-9_.-]*\.jar\).*|\1|p' /unit/lsd.sh`; d
     else echo "placeholder for $j, as found on the unit" > "/mnt/app/eso/hmi/lsd/jars/$j"; fi
 done
 echo "Current train = '$TRAIN'" > /net/rcc/dev/shmem/version.txt
-: > /ifs/lsd.jxe
+# The unit's own lsd.jxe when its folder has one: the installer picks jars
+# by its size (wheel zoom, cover art, view sync). Empty otherwise.
+if [ -f /unit/lsd.jxe ]; then cp /unit/lsd.jxe /ifs/lsd.jxe; else : > /ifs/lsd.jxe; fi
 [ -e /net/mmx.mibhigh.net/fs/sda0 ] || ln -s /fs/sda0 /net/mmx.mibhigh.net/fs/sda0
 stub() {
     f=$1; n=${f##*/}; shift
@@ -48,6 +50,10 @@ stub /bin/df 'A=`cat /tmp/sim_free_app 2>/dev/null || echo 492689`; S=`cat /tmp/
      'echo "/mnt/app/eso/lib/ic        25584     25584         0     100%  /mnt/app/eso/lib"' \
      'echo "/dev/sda0t11             7709824    211264   7498560       3%  /fs/sda0/       "'
 stub /bin/sync 'exit 0'
+# /tmp on a unit is a link to /dev/shmem (shared memory): no folder can be made
+# there, and "mkdir -p /tmp" itself fails with "File exists" (Golf, 2026-12-24).
+cp /bin/mkdir /simtools/mkdir.real
+stub /bin/mkdir 'for a; do case "$a" in /tmp|/tmp/*) echo "mkdir: $a: File exists" >&2; exit 1 ;; esac; done' 'exec /simtools/mkdir.real "$@"'
 stub /bin/slay 'exit 1'
 stub /bin/on 'while [ $# -gt 0 ]; do case "$1" in -p|-P) shift; shift ;; -*) shift ;; *) break ;; esac; done; exec "$@"'
 # The real process list, as pidin ar shows it (pid, program, arguments), so a

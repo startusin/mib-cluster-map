@@ -148,9 +148,29 @@ if [ "$CONFIG_HOOKED" -eq 1 ]; then
     VC_CTX=`vc_setting GAL_VC_CONTEXT 70`
     VC_DISP=`vc_setting GAL_VC_DISPLAY 4`
     VC_STOCK=`vc_setting GAL_VC_RESTORE_DISPLAYABLE_ID 33`
+    # GAL_VC_LAYOUTS (Audi TT, #99) lists "context:show:stock" entries separated
+    # by /: each context gets its own stock windows back instead of the one dc.
+    VC_LAYOUTS=
+    for f in "$PRELOAD_WRITE_DIR/gal_dualscreen.conf" "$CARD_ROOT/gal_dualscreen.conf"; do
+        [ -r "$f" ] || continue
+        VC_LAYOUTS=`sed -n "s|^GAL_VC_LAYOUTS=\([0-9,:/]*\)[ 	]*\r*$|\1|p" "$f" 2>/dev/null | tail -1`
+        if [ -n "$VC_LAYOUTS" ]; then break; fi
+    done
+    restore_layout()
+    {
+        lctx=${1%%:*}
+        lstock=`echo "${1##*:}" | sed 's/,/ /g'`
+        [ -n "$lctx" ] && [ "$lctx" != "$1" ] && [ -n "$lstock" ] || return 1
+        (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt dc $lctx $lstock)
+    }
     VC_ROUTE_RESTORED=0
     if [ -x /eso/bin/apps/dmdt ]; then
-        if (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt dc $VC_CTX $VC_STOCK) &&
+        if [ -n "$VC_LAYOUTS" ]; then
+            VC_ROUTE_RESTORED=1
+            for entry in `echo "$VC_LAYOUTS" | sed 's|/| |g'`; do
+                restore_layout "$entry" || VC_ROUTE_RESTORED=0
+            done
+        elif (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt dc $VC_CTX $VC_STOCK) &&
            (cd /eso && IPL_CONFIG_DIR=/etc/eso/production ./bin/apps/dmdt sc $VC_DISP $VC_CTX); then
             VC_ROUTE_RESTORED=1
         fi
@@ -193,13 +213,29 @@ fi
 # disable in a row).
 if [ -d "$PRELOAD_WRITE_DIR" ] || [ -f "$APP_MOUNT/eso/lib/libdmdt_flush.so" ] ||
    [ -f "$APP_MOUNT/navigation/stream-player" ] ||
-   [ -f "$APP_MOUNT/navigation/opengl-render-qnx.clustermap-off" ]; then
+   [ -f "$APP_MOUNT/navigation/opengl-render-qnx.clustermap-off" ] ||
+   [ -f "$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.stock.so" ]; then
     if mount -uw "$APP_MOUNT" 2>/dev/null; then
         APP_WRITABLE=1
         rm -f "$APP_MOUNT/eso/lib/libdmdt_flush.so" 2>/dev/null || true
         # The CarPlay map's safe area, read only by its hook.
         rm -f "$APP_MOUNT/root/mibr-carplay111-safearea.conf" 2>/dev/null || true
+        rm -f "$APP_MOUNT/root/mibr-carplay111-recenter.enabled" 2>/dev/null || true
         rm -f "$APP_MOUNT/root/mibr-carplay111-nav-query.enabled" "$APP_MOUNT/root/mibr-carplay111-nav."* 2>/dev/null || true
+        # Restore the untouched iAP2 driver if the HUD route-guidance proxy was installed.
+        IAP2_DLL="$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.so"
+        IAP2_STOCK="$APP_MOUNT/armle/lib/dll/ipod-drvr-iap2.stock.so"
+        if [ -f "$IAP2_STOCK" ] && ! grep -q CLUSTERMAP_RGD_PROXY "$IAP2_STOCK" 2>/dev/null; then
+            if cp "$IAP2_STOCK" "$IAP2_DLL.restore" 2>/dev/null &&
+               chmod 755 "$IAP2_DLL.restore" 2>/dev/null &&
+               mv "$IAP2_DLL.restore" "$IAP2_DLL" 2>/dev/null; then
+                rm -f "$IAP2_STOCK" "$APP_MOUNT/eso/hmi/lsd/.aacluster_rgd_added" 2>/dev/null || true
+                echo "  put back: $IAP2_DLL (untouched iAP2 driver)"
+            else
+                rm -f "$IAP2_DLL.restore" 2>/dev/null || true
+                echo "  warning: could not restore $IAP2_DLL from $IAP2_STOCK" >&2
+            fi
+        fi
         # The older cluster renderer the install switched off (enable_hook.sh):
         # back as it was, started again by its own startup line at the next boot.
         if [ -f "$APP_MOUNT/navigation/opengl-render-qnx.clustermap-off" ] &&
@@ -236,6 +272,12 @@ trap - 0 1 2 15
 # carry the same classes, and no later uninstall would find them.
 if [ -r "$CARD_ROOT/lsd_jar.sh" ]; then
     echo
+    # The owner's own arrows jar that ours stood in for: back first, so the
+    # restore below loads that one.
+    if [ -f /mnt/app/eso/hmi/lsd/.aacluster_tbt_own.jar ] && [ -f /mnt/app/eso/hmi/lsd/.aacluster_tbt_added ]; then
+        sh "$CARD_ROOT/turn_by_turn.sh" uninstall || \
+            echo "WARNING: could not put your own turn-by-turn jar back." >&2
+    fi
     if [ "${1:-}" != "--keep-jar-removed" ] && [ -f /mnt/app/eso/hmi/lsd/.aacluster_tbt_removed ]; then
         sh "$CARD_ROOT/turn_by_turn.sh" restore || \
             echo "WARNING: could not restore the turn-by-turn jar line; lsd.sh is unchanged." >&2
@@ -257,6 +299,18 @@ if [ -r "$CARD_ROOT/lsd_jar.sh" ]; then
             echo "WARNING: could not remove the NavActiveIgnore line; lsd.sh is unchanged." >&2
         fi
     fi
+    # Only the jar file went in, behind a line that was already there (#24):
+    # take the file out and leave the line, as before the install (#318).
+    if [ -f /mnt/app/eso/hmi/lsd/.aacluster_navignore_jar_added ] && [ "${NAV_KEPT:-0}" -eq 0 ]; then
+        mount -uw /mnt/app 2>/dev/null || :
+        if rm -f /mnt/app/eso/hmi/lsd/jars/NavActiveIgnore.jar; then
+            rm -f /mnt/app/eso/hmi/lsd/.aacluster_navignore_jar_added
+            echo "Removed the NavActiveIgnore.jar the installer had put behind the existing line."
+        else
+            echo "WARNING: could not remove the NavActiveIgnore.jar the installer had added." >&2
+        fi
+        mount -ur /mnt/app 2>/dev/null || :
+    fi
     # The owner's own NavActiveIgnore.jar that an install replaced (on Audi
     # the toolbox's VW build, swapped for the Audi build, #155): lsd_jar.sh
     # kept it beside the jar; put it back.
@@ -274,7 +328,7 @@ if [ -r "$CARD_ROOT/lsd_jar.sh" ]; then
     # CLUSTERMAP_TURN_INFO), and so does the CarPlay map's steering-wheel
     # zoom (ClusterMapWheelZoom.jar, ClusterMapNavAsiaZoom.jar on K1006_2),
     # but only the ones the installer added.
-    for EXTRA in music:VCAndroidAutoMusic.jar turns:VCAndroidAutoTurns.jar wheelzoom:ClusterMapWheelZoom.jar navasiazoom:ClusterMapNavAsiaZoom.jar gfxkeep:ClusterMapGfxKeep.jar aacover:AAcoverart_hook.jar; do
+    for EXTRA in music:VCAndroidAutoMusic.jar turns:VCAndroidAutoTurns.jar wheelzoom:ClusterMapWheelZoom.jar navasiazoom:ClusterMapNavAsiaZoom.jar vwwheelzoom:ClusterMapVWWheelZoom.jar gfxkeep:ClusterMapGfxKeep.jar speed:ClusterMapSpeed.jar touch:ClusterMapAaTouch.jar softkeys:ClusterMapSoftkeys.jar start:ClusterMapStart.jar aacover:AAcoverart_hook.jar vcviewsync:VCViewSwitch.jar a3java:A3JavaBootstrap.jar; do
         EXTRA_MARKER=/mnt/app/eso/hmi/lsd/.aacluster_${EXTRA%%:*}_added
         EXTRA_JAR=${EXTRA#*:}
         if [ ! -f "$EXTRA_MARKER" ]; then
@@ -283,6 +337,10 @@ if [ -r "$CARD_ROOT/lsd_jar.sh" ]; then
         if sh "$CARD_ROOT/lsd_jar.sh" remove $EXTRA_JAR; then
             mount -uw /mnt/app 2>/dev/null && {
                 rm -f "$EXTRA_MARKER"
+                case "$EXTRA_JAR" in
+                    ClusterMapSpeed.jar|ClusterMapAaTouch.jar|ClusterMapSoftkeys.jar|ClusterMapStart.jar)
+                        rm -f /mnt/app/eso/hmi/lsd/jars/$EXTRA_JAR /mnt/app/eso/hmi/lsd/jars_off/$EXTRA_JAR ;;
+                esac
                 mount -ur /mnt/app 2>/dev/null || true
             }
             echo "Removed $EXTRA_JAR, which the installer had added."

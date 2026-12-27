@@ -1,7 +1,7 @@
 # Frequently asked questions
 
 Click a question to open it. Not answered here? Open an
-[issue](https://github.com/MacsInSpace/mib-cluster-map/issues) with your car, firmware train and
+[issue](https://github.com/mib2h/mib2h-cluster-map/issues) with your car, firmware train and
 `update_result.txt`, and a Save logs zip if something is broken.
 Write in your own language if that is easier ([Language note](#language-note)).
 
@@ -28,45 +28,63 @@ is the unit's **firmware train**, such as `MHI2_ER_VWG13_P4521` (see the next
 question). You do not have to work it out before trying: the installer checks
 the real firmware itself and installs only what fits, or nothing.
 
+**Look your train up on [Supported cars](SupportedCars.md)**: one row per
+train, with Android Auto, CarPlay and whether the map stays on a route.
+
+<details>
+<summary>The long version, with every issue number</summary>
+
 | Head unit | Train starts with | Android Auto map | CarPlay map |
 |---|---|---|---|
-| VW Discover Pro 9.2 in (MIB2.5 High) | `MHI2_ER_VWG13_`, `MHI2_US_VWG13_` | `P4521`, `K4525`, `P4512`, `P4174`, US `P3662` | `P4512`, `K4525`, `P4521`, `P3657`, US `P3659` (#213) |
-| VW Discover Pro 8 in (MIB2 High) | `MHI2_ER_VWG11_` | `K3342`, `K3332`, `P3301` (`S2125`: update to `K3342` first) | `K3342`, `K3332` |
-| SEAT with the Harman unit | `MHI2_ER_SEG11_` | `P4708`, `P4709`, and the arrows on both | `P4709` |
-| Skoda with the Harman unit | `MHI2_ER_SKG13_` | `P4526`, `P4523` | `P4526` |
-| Audi MIB2 High, Harman/Tegra | `MHI2_ER_AU`, `MHI2_US_AU` | A4 B9 / Q5 FY `K3346` (and `K3344`, its older name), Taiwan A4 B9 `MHI2_TW_AUG22_P0701` (#104; a route still shows the compass), A3/S3 8V `P5089`, `P5153`, `P4203`, A6/A7 C7.5 `K3663`, `P3236`, `P3634`, US A7 `K3341`; Q2 `P3243` installs (CarPlay map seen with the trial line; 1440×455 window since v1.2.12); Korean A6/A7 `MHI2_KR_AU57x_P0901` (#164; uses a tested profile); Android Auto ported, not car-tested yet: Taiwan A6/A7 `MHI2_TW_AUG11_P0011` (#243), Chinese Q7 4M `MHI2_CN_AUG22_K0730` (#274; 1440×542 window, context 72, set by the installer since v1.2.18) | A6/A7 C7.5 `K3663`, `P3634` (#230), US `K3341`, `P3327`, `P3237`; with `CLUSTERMAP_CARPLAY_TRIAL=857727`: Korean `P0901`, Taiwan `P0011` (#243), Chinese Q7 `K0730` (#274) |
-| Audi A6L/A7 C7.5, China | `MHI2_CN_AU57x_` | | `K1006_2` (with the steering-wheel zoom) |
-| VW Discover Pro, Japan | `MHI2_JP_VW48x_` | Trial on `P0953` | |
+| VW Discover Pro 9.2 in (MIB2.5 High) | `MHI2_ER_VWG13_`, `MHI2_US_VWG13_` | `P4521`, `K4525`, `P4512`, `P4174`, `P3657` (NavActiveIgnore added by itself from v1.2.21, #300), US `P3662`; *checked against the firmware, no car yet*: US `P3659_2` | `P4512`, `K4525`, `P4521`, `P3657`, US `P3659` (#213) |
+| VW Discover Pro 8 in (MIB2 High) | `MHI2_ER_VWG11_` | `K3342`, `K3332`, `P3301` (`S2125`: update to `K3342` first) | `K3342`, `K3332`; *checked against the firmware, no car yet*: `P3301` |
+| SEAT with the Harman unit | `MHI2_ER_SEG11_` | `P4708`, `P4709`, and the arrows on both; *checked against the firmware, no car yet*: `P4193`, `P4517`, `K4522` | `P4709`; *checked against the firmware, no car yet*: `P3302`, `P4517`, `K4522` |
+| Skoda with the Harman unit | `MHI2_ER_SKG13_`, `MHI2_ER_SKG11_` | `P4526`, `P4523`; *checked against the firmware, no car yet*: `K3333`, `K3343`, `P4518` | `P4526`; *checked against the firmware, no car yet*: `K3333`, `K3343`, `P4518` |
+| Audi MIB2 High, Harman/Tegra | `MHI2_ER_AU`, `MHI2_US_AU` | A4 B9 / Q5 FY `K3346` (and `K3344`, its older name), Taiwan A4 B9 `MHI2_TW_AUG22_P0701` (#104; a route still shows the compass), A3/S3 8V `P5089`, `P5153`, `P4203`, A6/A7 C7.5 `K3663`, `P3236`, `P3634`, US A7 `K3341`; TT 8S `MHI2_ER_AU43x_P5098` (its own settings, #99; 1080p with the hardware decoder on v1.2.20); Q2 `P3243` installs (CarPlay map seen with the trial line; 1440×455 window since v1.2.12); Korean A6/A7 `MHI2_KR_AU57x_P0901` (#164; uses a tested profile); Taiwan A6 C7.5 `MHI2_TW_AUG11_S0011` (#313; NavActiveIgnore added by the installer from v1.2.22); Android Auto ported, not car-tested yet: Taiwan A6/A7 `MHI2_TW_AUG11_P0011` (#243), Chinese Q7 4M `MHI2_CN_AUG22_K0730` (#274; 1440×542 window and context 72, set by the installer from v1.2.19, #290); *checked against the firmware, no car yet*: A3 US `P5107`, `K5512_1`, `P4219`; Q2 `P5088`, US `P5083`; TT 8S US `P5124`, `P5180` (the TT has no cockpit map window 33 and needs its own settings, #99); `MHI2_ER_AU62x_P5099`, `K3331`, US `P5125`, `P5181`; US A4 B9 `K3345`, `K3347` | A6/A7 C7.5 `K3663`, `P3634` (#230), US `K3341`, `P3327`, `P3237`; A4 B9 `K3346` (#295), US A4 B9 `K3345` (#301), A4 B9 with the colour DIS `P3241` (#304); with `CLUSTERMAP_CARPLAY_TRIAL=857727`: Korean `P0901`, Taiwan `P0011` (#243), Chinese Q7 `K0730` (#274, #290), Japanese A4 B9 `MHI2_JP_AUG22_P0623` (#277); *checked against the firmware, no car yet*: the Audi trains in the Android Auto column, and A3 `P5089`, A6/A7 `K2570`, `K2589`, US `K3324_1`, US A4 B9 `K3347` (the iPhone's route is hidden from the car there), US `AU62x` `K2569`, `K2588` |
+| Audi A6L/A7 C7.5, China | `MHI2_CN_AU57x_` | | `K1006` and `K1006_2`, the same firmware (with the steering-wheel zoom; `K1006` from v1.2.21, #279) |
+| VW, China | `MHI2_CN_VW48x_` | *checked against the firmware, no car yet*: `P1102`, `P0841` | *checked against the firmware, no car yet*: `P0627`, `P0841` |
+| Porsche with the Harman unit | `MHI2_ER_POG11_`, `MHI2_ER_POG24_`, `MHI2_US_POG`, `MHI2_CN_POG11_` | Panamera 971 `K5137` (#322, a first proof of concept: `GAL_PLAYER_WINDOW=800x480`, `GAL_VC_CONTEXT=72`, `GAL_VC_LAYOUTS=72:3,33:33`; from v1.2.22 `CLUSTERMAP_ADD_NAVIGNORE=1` adds the Audi build); *checked against the firmware, no car yet*: `K5126`, `K4196`, `K4185`, `K4224`, US `K5136`, `K5186`, China `K0816` (cockpit window and settings not known yet: shipped defaults) | *checked against the firmware, no car yet*: `K5126`, `K5137`, `K4196`, `K4185`, `K4224`, US `K5136`, `K5186`, China `K0816` |
+| VW Discover Pro, Japan | `MHI2_JP_VW48x_` | Trial on `P0953`; Android Auto ported, not car-tested yet: Arteon `P1001` (#317) | |
 | Audi MIB2 High, Qualcomm | `MHI2Q_` | Not this project: see [kamgurgul/mib2q-carplay](https://github.com/kamgurgul/mib2q-carplay) | |
 | MIB2 Standard (Composition, Discover Media) | `MST2_` | No. A different unit; nothing here applies | |
 
 CarPlay needs the iPhone's CarPlay library on the unit to be a build the
 CarPlay map knows; the installer checks it and says so in
-`update_result.txt`. `P3657` and `P3659` have the CarPlay map but Android Auto there is
+`update_result.txt`. `P3659` has the CarPlay map but Android Auto there is
 untried.
 
 **Checked against the firmware package, no car yet** (2026-12-09; please send
 the logs from a first drive). These install without a trial line:
 
-- Android Auto: Audi A4 B9 / Q7 `P5098`, `P5099`, Q2 `P5088`, US Q2 `P5083`,
-  US A3 `P5107`, `K5512_1`, US A4 / Q7 `P5124`, `P5125`, `P5180`, `P5181`,
-  Q7 `K3331`, US A4 B9 `K3345`, `K3347`; SEAT `P4193`; Skoda `K3333`, `K3343`;
+- Android Auto: Audi TT 8S US `P5124`, `P5180` (the TT needs its own
+  settings, #99; the European `P5098` is car-tested), `AU62x` `P5099`, `K3331`, US `P5125`, `P5181`, Q2
+  `P5088`, `P5510` (#330), US Q2 `P5083`, US A3 `P5107`, `K5512_1`, `P4219`, US A4 B9 `K3345`,
+  `K3347`; SEAT `P4193`; Skoda `K3333`, `K3343`;
   Chinese VW `MHI2_CN_VW48x_P1102`; Porsche `K5126`, `K4196`, US `K5136`
   (Porsche cockpit window and settings not known yet: shipped defaults).
-- CarPlay: those Audi trains and `P5089`, A6/A7 `K2570`, `K2589`, US Q7
-  `K2569`, `K2588`, A4 B9 `P3241`, US A6/A7 `K3324_1`; SEAT `P3302`; Skoda
-  `K3333`, `K3343`; VW `P3301`; US A4 B9 `K3345`, `K3347` (the iPhone's
-  route is hidden from the car there, as on VW `K3342`); Chinese VW `P0627`;
+- CarPlay: those Audi trains and `P5089`, A6/A7 `K2570`, `K2589`, US `AU62x`
+  `K2569`, `K2588`, US A6/A7 `K3324_1`; SEAT `P3302`; Skoda
+  `K3333`, `K3343`; VW `P3301`; US A4 B9 `K3347` (the
+  iPhone's route is hidden from the car there, as on VW `K3342`); Chinese VW `P0627`;
   Porsche `K5126`, `K5137`, `K4196`, US `K5136`, `K5186`. Not the `K21xx`
   trains, whose CarPlay library is laid out differently.
+  On the Audi cockpits with a 1440×455 window (A4 B9, Q5 FY, A3, Q2) CarPlay
+  starts from v1.2.20: before it, the iPhone ended the session at once
+  because the size was odd (#301).
+- Same Android Auto program and CarPlay library as a car-tested train, so
+  both install as they are: SEAT `P4517`, `K4522`; Skoda `P4518`; US A3
+  `P4219`; Chinese VW `P0841`; Porsche `K4185`, `K4224`, Chinese Porsche
+  `K0816`; US VW `P3659_2` (Android Auto as on `P3657`).
 
 **Older `K21xx` and `K25xx` trains** (VW `K2158`, Skoda `K2129`, Audi A4 B9
-`K2153`, `K2156`, `K2161`, `K2162`, A6/A7 `K2570`, `K2589`, US Q7 `K2569`,
+`K2153`, `K2156`, `K2161`, `K2162`, A6/A7 `K2570`, `K2589`, US `AU62x` `K2569`,
 `K2588`, and Skoda `P2104`): their Android Auto program is an older design that the map does
 not support (its handler is built differently). On these, update to the
 newer firmware for your car first (for example `K3342` for VW, `K3343` for
 Skoda, `K3346` or US `K3345` for the A4 B9, `K3663` for the A6/A7). On
 `K25xx` the CarPlay map installs as it is.
+
+</details>
 
 The details per make are below.
 
@@ -84,8 +102,9 @@ The details per make are below.
 - **US `P3662`**: installs as tested.
 - **`P3657`** (Golf GTE, MU1077, #100): the CarPlay map works with Google
   Maps, Apple Maps and Waze, with the iPhone's route hidden from the car (on
-  by itself there since v1.2.7). Android Auto installs since v1.2.6 but has
-  not been tried with an Android phone: reports welcome.
+  by itself there since v1.2.7). Android Auto: a second Golf GTE keeps the
+  map during a route with NavActiveIgnore, which the installer adds there
+  by itself from v1.2.21 (#300).
 - **Tiguans on `P4521`** with the larger 1010×376 cockpit (#95, #137) show
   the map; set `CLUSTERMAP_FULL_FRAME=1` (or **Sharper map ON** in the green
   menu) so it fills the width.
@@ -141,7 +160,9 @@ The details per make are below.
 <details>
 <summary>Audi (Harman/Tegra), <code>MHI2_ER_AU</code></summary>
 
-The update menu needs developer mode on Audi (see the
+The update starts from the red menu; the buttons for each console are under
+[How do I find my firmware train?](#find-train). Try it first: if it doesn't
+open, developer mode may be needed (see the
 [Install guide](Install.md#route-1-software-update)).
 
 - **A4 B9 `K3346`** (#14): 1440×455 cockpit window, context 72, both set by
@@ -178,8 +199,10 @@ The update menu needs developer mode on Audi (see the
 - **US A6/A7 C7.5 `AU57x_P3237`**: the CarPlay map works, with the iPhone's
   route hidden from the car as on `P3327` (#176). Android Auto not tried yet.
 - **A6 C7.5 `AU57x_P3634`**: supported since v1.2.13 (the map on the cockpit
-  with the trial line on #158; the same program on #204). Another owner
-  updated the unit to `K3663_1` instead, and everything works there (#142).
+  with the trial line on #158; the same program on #204). Car-tested on an A6
+  Avant with the colour display between analogue dials: 800x298 window,
+  wireless through an MSXTTLY A2A adapter (#204). Another owner updated the
+  unit to `K3663_1` instead, and everything works there (#142).
 
 </details>
 
@@ -270,12 +293,41 @@ which has to be connected for the cockpit to show any map from the head unit.
 <details>
 <summary><a id="find-train"></a><b>How do I find my firmware train?</b></summary>
 
-After installing, the green menu **Status** screen shows it (hold MENU >
-`Testmode` > `Green Developer Menu` > `ClusterMap`). It is also the first
-thing in `ClusterMap/update_result.txt` after any install attempt, even one
-that installed nothing. "Software: 1367" under `Setup` > `System information`
-is a hint, not proof: two cars with the same number can have different
-trains.
+You can see it before installing anything. You are only looking: do not
+start an update. The train is a line such as `MHI2_ER_VWG13_P4521`; a number
+like "1367" is only a hint, because two cars with the same number can have
+different trains.
+
+- **`MHI2_`**: this project. Check [Is my car supported?](#supported)
+- **`MST2_`, `MHI2Q_`** or anything else: not supported, see
+  [other units](#other-units).
+
+**VW, SEAT and Skoda:** hold **MENU** for 3 to 5 seconds until the service
+menu opens (on a screen without real buttons, hold the MENU symbol). Choose
+**Software updates/versions** and read the **SW Train** line.
+
+**Audi:** from the main menu, hold both for about 5 seconds until the red
+menu opens, and look for the software version:
+
+| Console | Cars | Hold |
+|---|---|---|
+| Two up/down switches, the left one marked NAV/MAP | A4, A5, Q5, Q7, TT, R8, A3 from 2016 | **NAV/MAP** (left switch up) and **MEDIA** (right switch down) |
+| Four buttons around the knob | A6, A7 2015 to 2018, A3 2012 to 2016 | **BACK** and the **top left** button beside the knob |
+
+The Q2 is probably like the later A3 (first row); not confirmed.
+
+**Porsche:** Panamera 971: the **centre knob**, then **MEDIA**. Older PCM:
+**CAR**, then **MEDIA**.
+
+The Audi and Porsche steps come from the M.I.B. wiki and we have not checked
+them on a car. If you try them, please post a photo of the screen that shows
+the train (cover the VIN).
+
+The [M.I.B. wiki](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash/wiki/%22hidden-menus%22---key-combinations)
+has pictures of the buttons. After any install attempt, even one that
+installed nothing, the train is also the first thing in
+`ClusterMap/update_result.txt` and on the green menu's **Status** screen.
+Can't find it? Choose "I don't know" in the issue form and add a photo.
 
 </details>
 
@@ -289,8 +341,9 @@ either:
 - **Port it yourself** with those files, which is the quickest way: see
   [Port your own car](../CONTRIBUTING.md#port-your-own-car). An AI assistant
   makes this far more approachable than it sounds.
-- **Send the files**: attach the zipped folder to an issue, or email it to
-  RS3WGN@gmail.com. A new unit needs a car test before it is called
+- **Send the files**: email the zipped folder to RS3WGN@gmail.com and open an
+  **Add my car** issue. Don't attach the folder there: it contains the car
+  maker's files. A new unit needs a car test before it is called
   supported, so expect a trial line to try first.
 
 </details>
@@ -418,6 +471,36 @@ what it fixes.
 </details>
 
 <details>
+<summary><a id="no-reboot"></a><b>Does a changed setting need a reboot? Can I turn the cluster map off and on without one?</b></summary>
+
+Mostly no. Android Auto's program on the unit (gal, where the cluster map
+lives) starts again each time a phone or wireless adapter connects, and reads
+the settings again then. So a switch from the green menu or the settings
+page counts at the **next phone connection**: unplug the phone (or the
+adapter) and plug it in again.
+
+- **At once:** the cockpit's media text and the wheel, TEL, CAR and RADIO keys.
+- **Next phone connection:** cluster map ON/OFF, day/night, picture size
+  (sharper, 720p, 1080p), decoder, keep the phone's map, start-up splash.
+- **Reboot:** the CarPlay map and CarPlay calls (they live in programs that
+  run the whole time), and the settings page itself.
+- **Install again:** turn info, music info and album covers, which add or
+  remove files on the unit. The [settings page](SettingsPage.md) does this
+  itself for its own rows (CarPlay map, route map, turn arrows): it takes up
+  to a minute, then asks for a reboot.
+
+**Restart the cluster map now** (test, green menu `ClusterMapAndroidAuto`, and
+the [settings page](SettingsPage.md)) does the reconnect for you when unplugging isn't handy:
+Android Auto drops and comes back in about 10 seconds. The unit allows only
+a few in a row, so it works at most 3 times per boot.
+
+**If no menu can be reached:** put a file named `CLUSTERMAP_OFF` (empty is
+fine) at the top of any card or USB stick and connect the phone: the map
+stays off while the file is there (test).
+
+</details>
+
+<details>
 <summary><a id="why-settings"></a><b>Why are there so many settings?</b></summary>
 
 Because the cars differ. The cockpit's map window is 800×480 on most VWs,
@@ -458,7 +541,7 @@ By default Android Auto sends 800×480, decoded in software at up to 30
 pictures a second.
 
 - **Hardware decoder** (`GAL_PLAYER_DECODER=hw`, or **Hardware decoder ON**
-  in `ClusterMapOptions`): the same picture at about a third of the
+  in `ClusterMapAndroidAuto`): the same picture at about a third of the
   processor time. On by default on `P4521`, `K4525` and the Audi A3 8V
   `P5089`. Elsewhere, run **Hardware decoder check** in `ClusterMapSupport`
   first and report what it says.
@@ -508,6 +591,19 @@ v1.2.7 or later and reboot.
 </details>
 
 <details>
+<summary><a id="black-at-start"></a><b>Skoda Superb: the map is black when the iPhone connects right after starting</b></summary>
+
+On a Superb 3 (#226) the cockpit map stayed black when the iPhone was
+plugged in straight after starting, and was fine when it was plugged in
+later. It came from the cockpit's own software: owners report it on cluster
+software 4191, and gone after a dealer update to 4197, or 4310 (which also
+stops the trip values resetting). Ask your dealer for the newest cluster
+software for your part number. The update runs over the car's MOST bus and
+takes about an hour.
+
+</details>
+
+<details>
 <summary><a id="send-logs"></a><b>It doesn't work. How do I send logs?</b></summary>
 
 Straight after it happens, before rebooting: green menu > `ClusterMap` >
@@ -534,7 +630,7 @@ Android Auto adapters stop working when the car offers a second display: with
 a SmartBox-D824 the centre screen stayed black (#101). What fixed it there:
 in Android Auto's developer settings on the phone, allow only the 800x480
 video resolution. Otherwise use a cable, or switch the cockpit map off (green
-menu, `ClusterMapOptions` > **Cluster map OFF**) to have Android Auto as
+menu, `ClusterMapAndroidAuto` > **Android Auto map OFF**) to have Android Auto as
 before. AAWireless (including TWO) and a Motorola MA1 are reported working.
 
 **A wireless CarPlay adapter that stops working after the install** (#196,
@@ -544,9 +640,13 @@ map stays; only the CarPlay map on the cockpit goes. Reported working with
 the CarPlay map: Ottocast (Otto) Mini Pico (#58, #111), Carlinkit 5.0
 (#176), the adapter in #209, and on an A6 C7.5 `K1006_2` an Ottocast
 CA525-M2, a Junyong M2 and a Fenhang C2C (#228). On A6/A7 C7.5 `K3663` (#258, #269): Carlinkit Mini Ultra 3 (2026),
-Ottocast Mini 3.0 and Ottocast Mini Pico 3 work, and an Ottocast Air2 Pro after
+Ottocast Mini 3.0 and Ottocast Mini Pico 3 work, on a Passat `K3342` the
+Ottocast Mini Pico and the Qerk Mini Pico (#233), on a US A7 `P3237` the Carlinkit Mini Ultra 3 (#230), and an Ottocast Air2 Pro after
 its firmware update (before it, the centre picture was stretched, as with a
-Monster adapter in #269: update the adapter first). Reported not working:
+Monster adapter in #269: update the adapter first; Monster had no update
+for it, and a Carlinkit 5.0 (2Air) works without distortion on a US S6
+`K3341_1`, #269). On a Golf `P4521`, the Ottocast Mini Dot Express 2-in-1 works
+wirelessly with both CarPlay and Android Auto (reported by email). Reported not working:
 TrolinkTek 4 (#207), a Hycago / smartBox (#266: the iPhone is never asked for
 the cockpit stream, in all three of its start modes), and an unbranded adapter that reaches the iPhone over
 Bluetooth only (#228): the ones that work connect to the iPhone over Wi-Fi.
@@ -594,6 +694,8 @@ No. These are all decided by the phone or the car:
   a bigger picture costs decoding time (fewer pictures a second on some
   units) and makes text smaller, and which extras appear is still the app's
   choice.
+- **Sygic** (Android Auto) draws the speed limit, your speed and speed-camera
+  warnings into the cockpit picture itself (#37).
 - **Current speed or other car data over the map:** not planned (#187).
 
 </details>
@@ -626,7 +728,7 @@ Track info goes to the cockpit's own media page instead (see
   cockpit whatever the centre screen showed (#129, #40), until Waze 5.28
   (beta, November 2026): on kronk78's e-Golf and Tiguan it now switches
   with the headlights (#239). Older Waze versions stay dark. The green menu can
-  force light or dark (`ClusterMapPicture`).
+  force light or dark (`ClusterMapAndroidAuto`).
 - **The car's own overlays**: lines the cockpit draws over its map, such as
   the street name bar on an Audi A6/A7, stay there (#126). Raise the bottom
   inset so the app keeps that strip clear.
@@ -642,13 +744,18 @@ steering-wheel roller only changes the car's own hidden map
 
 With CarPlay the roller zooms the map on the Audi A6/A7 C7.5 (`K3663`, and
 the Chinese `K1006_2`). On the US `K3341` it is a trial since v1.2.13:
-`CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1` (#156). On VW, SEAT and Skoda it is
-being worked on: their navigation takes the cockpit's roller steps in its own
-place (`MapViewerKombiStateMapScale`, found in a SEAT `P4709` and a VW
-`K3342`), and a test build will check that the steps still arrive while the
-CarPlay map shows ([Features](Features.md#todo-vw-wheel-zoom), discussion
-#186). Some apps (Waze, some
+`CLUSTERMAP_CARPLAY_WHEEL_ZOOM=1` (#156). On the Skoda `P4526`
+(Virtual Cockpit) it works by itself as well
+([how](CarPlay.md#steering-wheel-zoom-vw-navigation)). Other VW, SEAT and
+Skoda trains take the roller in the same navigation state, but each needs its
+interface checked first ([Features](Features.md#todo-vw-wheel-zoom),
+discussion #186). Some apps (Waze, some
 Chinese apps) don't follow the zoom at all.
+
+**The roller zooms only when the car's own map would** (an A7, #171): the
+cockpit has to show the navigation tab when the iPhone connects (on another
+tab the roller stays with the trip computer), and the car needs a GPS
+position; without one even the Audi map doesn't zoom.
 
 **Through a wireless CarPlay adapter the roller zoom often does nothing**,
 while it works with a cable on the same car (Ottocast Mini, #267; Carlinkit
@@ -660,8 +767,8 @@ them on to the iPhone.
 <details>
 <summary><a id="switch-map"></a><b>Can I switch between the phone's map and the car's own map?</b></summary>
 
-- **Now:** green menu > `ClusterMap` > `ClusterMapOptions` > **Cluster map
-  OFF** (and ON), then reboot. Or disconnect the phone. Uninstalling puts the
+- **Now:** green menu > `ClusterMap` > `ClusterMapAndroidAuto` > **Android
+  Auto map OFF** (and ON), then reconnect the phone ([no reboot needed](#no-reboot)). Uninstalling puts the
   car's map back for good (#153).
 - **On the to-do list:** a switch without the green menu, from the steering
   wheel or the car's menu (#183, #23, discussion #166). The buttons differ
@@ -676,9 +783,24 @@ Android Auto is never told which view the cockpit is showing, so it draws
 the same picture in every view, laid out for one set of insets (#192,
 #198). Since v1.2.13 you can give each view its own insets
 (`GAL_SECONDARY_LARGE_INSETS`, `GAL_SECONDARY_SPORT_INSETS`, opt-in) and
-pick the view from the green menu (`ClusterMapSupport` > 7, 8 or 9): see
-[Settings](Settings.md#2-android-auto-map-size-and-position). Following the
-cockpit's own view button is being worked on (#183, #205).
+pick the view from the green menu (`ClusterMapAndroidAuto` > 15, 16 or 17): see
+[Settings](Settings.md#2-android-auto-map-size-and-position). On the A3 8V
+`P5089`, `CLUSTERMAP_VC_VIEW_SYNC=1` (v1.2.21, by kashavsehra, opt-in) follows
+the cockpit's own VIEW button by itself (#253); other cars still use the menu.
+
+**CarPlay, the car off centre during a route**: the iPhone keeps a column
+free for its turn card. With the card at the top
+(`CLUSTERMAP_CARPLAY_CARD_POSITION=top`, SEAT's default) it keeps nothing
+free at the sides, and Google Maps puts the car in the middle (#19; seen the
+same way on Audi MH2p cars). `left` or `right` centres the car in the space
+beside the card. `CLUSTERMAP_CARPLAY_RECENTER=1` is a test for a map that
+stays off centre from the start (#290). Some apps (Amap/Gaode) keep room for
+the card even when it is hidden: `CLUSTERMAP_CARPLAY_VIEW=map` together with
+`CLUSTERMAP_CARPLAY_CARD_POSITION=top` centred the map on a Q7 `K0730` (#290).
+
+**CarPlay map dark in daylight (or light at night)**: the cockpit map follows
+the iPhone's own CarPlay appearance, not the car's lights. Set it to
+Automatic: iPhone Settings > General > CarPlay > your car (#290).
 
 </details>
 
@@ -702,7 +824,8 @@ distance and road name, on the trains where that jar is known to fit
 head-up display the arrow shows there too (discussion #197). On an Audi
 A6/A7 C7.5 (`K3663`), `GAL_NAV_RGD_STATE=1` puts Android Auto's arrow,
 distance and distance bar on the factory head-up display and cockpit
-(car-tested on one A6, #215). Other Audis have no such jar yet. Showing the arrows and the map together works on SEAT
+(car-tested on one A6, #215), and as a test on A6 C7.5 `P3634` (the same
+code, #351). Other Audis have no such jar yet. Showing the arrows and the map together works on SEAT
 with `CLUSTERMAP_KEEP_ARROWS=1`; on VW leave it at 0, because the map has
 gone blank when a route starts there (#44 is the exception).
 
@@ -763,8 +886,9 @@ Yes, on the cockpit's own media page (not on the map):
   itself. Android Auto track info on the Audi cockpit is on the to-do list
   (#182); the A3 8V `P5089` has it as an opt-in (`CLUSTERMAP_AU37X_COVER=1`,
   #195).
-- **CarPlay cover art** doesn't reach the cockpit on any car so far: the
-  car's CarPlay service passes on title, artist and album only (#19, #162).
+- **CarPlay cover art** on VW, SEAT and Skoda: set
+  `CLUSTERMAP_CARPLAY_COVER=1` as well. Tested on one SEAT `P4709` so far. Not
+  on Audi yet (#19, #162).
 
 </details>
 
@@ -818,6 +942,8 @@ In `gal_dualscreen.conf`, then install again and plug the iPhone in again:
 
 Yes, once after installing: **Forget This Car** in the iPhone's CarPlay
 settings, then plug it in again, so it learns about the cockpit display.
+on the phone: 
+Settings - General - CarPlay - > - forget this car
 
 </details>
 
@@ -851,7 +977,7 @@ and 7 should work too, still to be tested on a car.
 
 It is free and open source (GPL-3), always. Nobody involved sells it or
 charges to install it; if you paid, you paid for free work. The real releases
-are only on the [Releases page](https://github.com/MacsInSpace/mib-cluster-map/releases).
+are only on the [Releases page](https://github.com/mib2h/mib2h-cluster-map/releases).
 Donations are welcome and never expected.
 
 </details>
@@ -871,7 +997,7 @@ by one person with a day job, so replies come a few times a week.
 
 <a id="language"></a>
 
-*The same note is pinned as issue [#36](https://github.com/MacsInSpace/mib-cluster-map/issues/36).*
+*The same note is pinned as issue [#36](https://github.com/mib2h/mib2h-cluster-map/issues/36).*
 
 **Write in your own language if that is easier. It is welcome here, and it costs you nothing.**
 

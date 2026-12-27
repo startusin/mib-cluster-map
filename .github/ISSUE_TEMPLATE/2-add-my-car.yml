@@ -1,0 +1,56 @@
+name: 'Add my car'
+description: 'Your firmware train is not supported yet.'
+labels: ['add-my-car']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in your own language if that is easier.
+
+        Check [Is my car supported?](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#supported) first. If your train is not there, install the latest release anyway: on firmware it does not know, it installs nothing and collects the files we need.
+
+        **Before you run the update, check that the car's own map appears on the cockpit if it has one.**
+
+        **Do not attach the `porting_` folder here.** It contains the car maker's files. Email it to RS3WGN@gmail.com.
+
+        **Units whose train starts with `MST2_` or `MHI2Q_`, MIB3 and MH2P are not supported:** see [other units](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#other-units).
+  - type: dropdown
+    id: train_start
+    attributes:
+      label: 'Train starts with'
+      description: '[How to find your train](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#find-train)'
+      options:
+        - 'MHI2_ER (Europe)'
+        - 'MHI2_US'
+        - 'MHI2_CN'
+        - 'MHI2_JP'
+        - 'MHI2_KR'
+        - 'MHI2_TW'
+        - 'Other MHI2_'
+        - 'MHI2Q_ (not supported)'
+        - 'MST2_ (not supported)'
+        - 'I don''t know'
+    validations:
+      required: true
+  - type: input
+    id: train_other
+    attributes:
+      label: 'Firmware train'
+      description: 'Copy it exactly as the car shows it. [How to find your train](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#find-train)'
+      placeholder: 'MHI2_ER_VWG13_P4521'
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: 'Car and year'
+      placeholder: 'VW Passat B8, 2018'
+    validations:
+      required: true
+  - type: textarea
+    id: update_result
+    attributes:
+      label: 'update_result.txt, or why you can''t get it'
+      description: 'It is in the ClusterMap folder on the SD card after an install attempt. Drag the file in here.'
+    validations:
+      required: true

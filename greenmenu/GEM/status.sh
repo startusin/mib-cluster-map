@@ -11,11 +11,17 @@ if [ -f /mnt/app/eso/lib/gal_dualscreen/libgal_hook.so ]; then echo "  library: 
 if [ -f /mnt/app/navigation/stream-player ]; then echo "  player: present"; else echo "  player: missing"; fi
 UC=/mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf
 if [ -r "$UC" ]; then
-    echo "Switches (ClusterMapOptions, ClusterMapPicture):"
-    for k in GAL_PLAYER_DECODER GAL_PLAYER_REASSERT GAL_DUALSCREEN_ENABLE GAL_SECONDARY_UI_THEME CLUSTERMAP_FULL_FRAME GAL_PLAYER_STATS; do
-        v=`sed -n "s/^[ 	]*$k[ 	]*=[ 	]*\([^ 	]*\)[ 	]*\$/\1/p" "$UC" | sed -n '1p'`
-        echo "  $k=${v:-(not set)}"
-    done
+    show_keys()
+    {
+        for k in "$@"; do
+            v=`sed -n "s/^[ 	]*$k[ 	]*=[ 	]*\([^ 	]*\)[ 	]*\$/\1/p" "$UC" | sed -n '1p'`
+            echo "  $k=${v:-(not set)}"
+        done
+    }
+    echo "Android Auto (ClusterMapAndroidAuto):"
+    show_keys GAL_DUALSCREEN_ENABLE GAL_SECONDARY_UI_THEME CLUSTERMAP_FULL_FRAME GAL_PLAYER_DECODER GAL_PLAYER_REASSERT GAL_PLAYER_STATS
+    echo "CarPlay (ClusterMapCarPlay):"
+    show_keys CLUSTERMAP_CARPLAY CLUSTERMAP_CARPLAY_VIEW CLUSTERMAP_CARPLAY_CARD_POSITION CLUSTERMAP_CARPLAY_HIDE_NAV
 fi
 echo "Hardware decoder libraries:"
 hw_libs
@@ -54,16 +60,26 @@ if grep -q 'libcarplay_cluster.so' "$CONFIG" 2>/dev/null; then
         esac
         # Media screen: each feature's own line, else the older single line.
         MT=`sed -n 's/^CLUSTERMAP_MEDIA_TEXT=\([a-z0-9]*\).*/\1/p' /mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf 2>/dev/null | sed -n '1p'`
+        MFMT=`sed -n 's/^CLUSTERMAP_MEDIA_TEXT_FORMAT=\([a-z_]*\).*/\1/p' /mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf 2>/dev/null | sed -n '1p'`
         MON=""
-        for MF in TAB ROWS HEADER; do
-            MV=`sed -n "s/^CLUSTERMAP_MEDIA_TEXT_$MF=\([0-9]*\).*/\1/p" /mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf 2>/dev/null | sed -n '1p'`
+        for MF in TAB ROWS HEADER RADIO; do
+            MV=`sed -n "s/^CLUSTERMAP_MEDIA_TEXT_$MF=\([a-z0-9]*\).*/\1/p" /mnt/app/eso/lib/gal_dualscreen/gal_dualscreen.conf 2>/dev/null | sed -n '1p'`
             if [ -z "$MV" ]; then
                 # the old single line, else off (the default)
-                case "$MT:$MF" in layout:*|tab:TAB) MV=1 ;; esac
+                case "$MT:$MF" in layout:TAB|layout:ROWS|layout:HEADER|tab:TAB) MV=1 ;; esac
             fi
-            if [ "$MV" = 1 ]; then
-                case "$MF" in TAB) MON="$MON title-in-tab" ;; ROWS) MON="$MON plain-rows" ;; *) MON="$MON no-CarPlay-line" ;; esac
-            fi
+            case "$MF:$MV" in
+                TAB:1)
+                    if [ "$MFMT" = artist_title ]; then
+                        MON="$MON artist-title-in-tab"
+                    else
+                        MON="$MON title-in-tab"
+                    fi
+                    ;;
+                ROWS:1) MON="$MON plain-rows" ;;
+                HEADER:1) MON="$MON no-CarPlay-line" ;;
+                RADIO:1) MON="$MON radio-artist-title" ;;
+            esac
         done
         if [ -n "$MON" ]; then
             echo "  media screen:$MON (ClusterMapMediaText > 1 for details)"
@@ -98,6 +114,10 @@ if grep -q 'libcarplay_cluster.so' "$CONFIG" 2>/dev/null; then
         else echo "  steering-wheel zoom: loaded, log only (no roller id set)"; fi
         [ -f /mnt/app/eso/lib/gal_dualscreen/wheel_zoom_reverse ] && echo "    reversed"
         if [ -r /tmp/clustermap-wheelzoom.log ]; then tail -4 /tmp/clustermap-wheelzoom.log | sed 's/^/    /'; fi
+    fi
+    if [ -x /mnt/app/eso/lib/gal_dualscreen/carplay_cover ]; then
+        echo "  cover art on the media page: installed"
+        if [ -r /tmp/clustermap-cover.log ]; then tail -2 /tmp/clustermap-cover.log | sed 's/^/    /'; fi
     fi
     if sh "$PKG/lsd_jar.sh" loaded ClusterMapGfxKeep.jar; then
         echo "  cockpit map view: loaded (the nav tab goes to map view while the CarPlay map is up)"

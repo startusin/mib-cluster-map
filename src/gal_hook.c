@@ -76,7 +76,7 @@ static gal_secondary_config g_config = {
     140u, 700u, 10000u,
     40u, 40u, 127u, 127u,
     0u, 0u, { 0 },
-    0u, 0u
+    0u, 0u, GAL_VC_VIEW_CLASSIC, { { 0 } }
 };
 static volatile int g_initialized;
 static int g_enabled;
@@ -88,13 +88,13 @@ static int g_aap_minor_overridden;
 static int g_cluster_input;
 static int g_log_fd = -1;
 
-static int parse_hex_payload(const char *value, unsigned char *out, unsigned *out_len)
+static int parse_hex_payload(const char *value, unsigned char *out, size_t capacity, unsigned *out_len)
 {
     unsigned n = 0;
     while (value != NULL && value[0] != '\0') {
         unsigned v;
         char a = value[0], b = value[1];
-        if (b == '\0' || sscanf(value, "%2x", &v) != 1 || n >= 15u) return 0;
+        if (b == '\0' || sscanf(value, "%2x", &v) != 1 || n >= capacity) return 0;
         if (!((a >= '0' && a <= '9') || (a >= 'a' && a <= 'f') || (a >= 'A' && a <= 'F')) ||
             !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F'))) return 0;
         out[n++] = (unsigned char)v;
@@ -403,7 +403,8 @@ static void load_environment(void)
     if (value != NULL) g_config.ui_theme = (unsigned)strtoul(value, NULL, 0);
     value = getenv("GAL_SECONDARY_UI_CONFIG_HEX");
     if (value != NULL && !parse_hex_payload(value, g_config.ui_config_payload,
-                                             &g_config.ui_config_payload_len)) {
+                                              sizeof g_config.ui_config_payload,
+                                              &g_config.ui_config_payload_len)) {
         gal_hook_logf("event=config.ui_payload result=invalid value=%s", value);
     }
 }
@@ -550,6 +551,55 @@ static int parse_hd_step(const char *value, unsigned *w, unsigned *h,
     return 1;
 }
 
+
+/*
+ * Emergency off, for when no menu can be reached: a file named CLUSTERMAP_OFF
+ * (any content) at the top of a card or USB stick switches the map off for
+ * this gal, so Android Auto runs as stock. Every card and stick mount is
+ * tried; nothing is written. Taken from emotional-lau/Audi-MHI2-Wireless-
+ * CarPlay's start wrapper (GPL-3.0), which falls back to the stock program the
+ * same way.
+ *
+ * The unit's boot mode (/dev/ooc/startup, "normal" on a normal start) is only
+ * logged here. That wrapper also falls back when it is not "normal"; the
+ * check waits until Save logs from several trains show what it reads.
+ */
+static void emergency_off_check(void)
+{
+    static const char *const mounts[] = {
+        "/fs/sda0", "/fs/sda1", "/fs/sdb0", "/fs/sdb1", "/fs/usb0", "/fs/usb1", NULL
+    };
+    char path[64];
+    char mode[24];
+    unsigned i;
+    int fd;
+    ssize_t n;
+
+    for (i = 0u; mounts[i] != NULL; ++i) {
+        snprintf(path, sizeof path, "%s/CLUSTERMAP_OFF", mounts[i]);
+        if (access(path, F_OK) == 0) {
+            if (g_enabled) {
+                gal_hook_logf("event=off_file result=off path=%s", path);
+            }
+            g_enabled = 0;
+            break;
+        }
+    }
+    fd = open("/dev/ooc/startup", O_RDONLY | O_NONBLOCK);
+    if (fd >= 0) {
+        n = read(fd, mode, sizeof mode - 1u);
+        close(fd);
+        if (n < 0) n = 0;
+        mode[n] = '\0';
+        for (i = 0u; mode[i] != '\0'; ++i) {
+            if (mode[i] < '!' || mode[i] > '~') { mode[i] = '\0'; break; }
+        }
+        gal_hook_logf("event=boot_mode value=%s", mode[0] != '\0' ? mode : "empty");
+    } else {
+        gal_hook_logf("event=boot_mode value=unreadable errno=%d", errno);
+    }
+}
+
 static void apply_hd_step(void)
 {
     char buf[16];
@@ -648,7 +698,22 @@ int gal_hook_init(const gal_secondary_config *config)
     }
 
     if (config != NULL) {
+        unsigned i;
         g_config = *config;
+        g_view_default = config->active_view < GAL_VC_VIEW_COUNT ?
+            (int)config->active_view : VIEW_CLASSIC;
+        for (i = 0u; i < GAL_VC_VIEW_COUNT; ++i) {
+            if (config->view_insets[i].configured) {
+                g_view_raw[i][0] = config->view_insets[i].top;
+                g_view_raw[i][1] = config->view_insets[i].bottom;
+                g_view_raw[i][2] = config->view_insets[i].left;
+                g_view_raw[i][3] = config->view_insets[i].right;
+                g_view_set[i] = 1;
+                if (i != GAL_VC_VIEW_CLASSIC) g_views_on = 1;
+            }
+        }
+        if (g_view_default != VIEW_CLASSIC && !g_view_set[g_view_default])
+            g_view_default = VIEW_CLASSIC;
     } else {
         load_environment();
     }
@@ -696,6 +761,19 @@ int gal_hook_init(const gal_secondary_config *config)
                       par, 2u * band_margin_half, dpi, g_config.dpi, top, bottom, left, right,
                       g_config.insets_top, g_config.insets_bottom,
                       g_config.insets_left, g_config.insets_right);
+        unsigned i;
+        for (i = 0u; i < GAL_VC_VIEW_COUNT; ++i) {
+            if (g_config.view_insets[i].configured) {
+                unsigned t = g_config.view_insets[i].top, b = g_config.view_insets[i].bottom;
+                unsigned l = g_config.view_insets[i].left, r = g_config.view_insets[i].right;
+                unsigned bt = t > band_margin_half ? t - band_margin_half : 0u;
+                unsigned bb = b > band_margin_half ? b - band_margin_half : 0u;
+                g_config.view_insets[i].top = (bt * par + 5000u) / 10000u;
+                g_config.view_insets[i].bottom = (bb * par + 5000u) / 10000u;
+                g_config.view_insets[i].left = (l * par + 5000u) / 10000u;
+                g_config.view_insets[i].right = (r * par + 5000u) / 10000u;
+            }
+        }
     }
     g_enabled = environment_flag("GAL_DUALSCREEN_ENABLE");
     g_debug = environment_flag("GAL_DUALSCREEN_DEBUG");
@@ -707,6 +785,7 @@ int gal_hook_init(const gal_secondary_config *config)
         (unsigned)strtoul(value, NULL, 10) : 2u;
     if (g_aap_minor > 255u) { g_aap_minor = 2u; g_aap_minor_overridden = 0; }
     g_cluster_input = environment_flag_default_on("GAL_DUALSCREEN_CLUSTER_INPUT");
+    emergency_off_check();
 
     if (!((g_config.width == 800u && g_config.height == 480u) ||
           (g_config.width == 1280u && g_config.height == 720u) ||
@@ -827,6 +906,23 @@ int gal_hook_init(const gal_secondary_config *config)
                       g_view_set[1] ? "" : "off:", g_view_ins[1][0], g_view_ins[1][1], g_view_ins[1][2], g_view_ins[1][3],
                       g_view_set[2] ? "" : "off:", g_view_ins[2][0], g_view_ins[2][1], g_view_ins[2][2], g_view_ins[2][3]);
     }
+    if (!g_config.view_insets[GAL_VC_VIEW_CLASSIC].configured) {
+        g_config.view_insets[GAL_VC_VIEW_CLASSIC].top = g_config.insets_top;
+        g_config.view_insets[GAL_VC_VIEW_CLASSIC].bottom = g_config.insets_bottom;
+        g_config.view_insets[GAL_VC_VIEW_CLASSIC].left = g_config.insets_left;
+        g_config.view_insets[GAL_VC_VIEW_CLASSIC].right = g_config.insets_right;
+        g_config.view_insets[GAL_VC_VIEW_CLASSIC].configured = 1;
+    }
+    for (unsigned i = 0u; i < VIEW_COUNT; ++i) {
+        if (g_view_set[i]) {
+            g_config.view_insets[i].top = g_view_ins[i][0];
+            g_config.view_insets[i].bottom = g_view_ins[i][1];
+            g_config.view_insets[i].left = g_view_ins[i][2];
+            g_config.view_insets[i].right = g_view_ins[i][3];
+            g_config.view_insets[i].configured = 1;
+        }
+    }
+    g_config.active_view = (gal_vc_view)g_view_default;
     g_initialized = 1;
     gal_hook_logf(
         "event=init build=%s enabled=%d debug=%d second_sink=%d inject_meta=%d aap_minor=%u cluster_input=%d width=%u height=%u fps=%u dpi=%u insets=%u,%u,%u,%u ui_theme=%u viewing_distance=%u pixel_aspect_e4=%u qnx_displayable=%u vc_display=%u context=%u aap_display=%u service=%s",
@@ -933,6 +1029,15 @@ static int view_send(const unsigned ins[4], const char *what)
     return rc;
 }
 
+/* GAL_PLAYER_NVSS_SURVIVE's "ui" keyframe request: the UiConfig the session
+ * already has, sent again. */
+int gal_hook_resend_ui_config(void)
+{
+    return gal_video_send_ui_config(g_config.insets_top, g_config.insets_bottom,
+                                    g_config.insets_left, g_config.insets_right,
+                                    g_config.ui_theme);
+}
+
 /* One line from /tmp/gal_view: a view's name, or top,bottom,left,right. */
 int gal_hook_view_command(const char *line)
 {
@@ -944,6 +1049,7 @@ int gal_hook_view_command(const char *line)
                 gal_hook_logf("event=views.switch to=%s result=not_configured", g_view_names[i]);
                 return -1;
             }
+            g_config.active_view = (gal_vc_view)i;
             return view_send(g_view_ins[i], g_view_names[i]);
         }
     if (sscanf(line, "%u,%u,%u,%u", &t, &b, &l, &r) == 4 && view_translate(t, b, l, r, ins))

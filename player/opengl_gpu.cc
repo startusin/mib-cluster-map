@@ -54,6 +54,8 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
 #include <libavutil/cpu.h>
+#include "nvss_refused.h"
+#include "nvss_split.h"
 }
 
 // ---------------- Configuration & Performance Knobs ----------------
@@ -468,13 +470,58 @@ static unsigned g_vcContext = 70u;
 static unsigned g_vcDisplay = 4u;
 static unsigned g_vcDisplayable = 3u;
 static unsigned g_vcRestore = 33u;
-static char g_dmdtShow[32] = "dc 70 3";
-static char g_dmdtRestore[32] = "dc 70 33";
+static char g_dmdtShow[512] = "dc 70 3";
+static char g_dmdtRestore[512] = "dc 70 33";
 static char g_dmdtSelect[32] = "sc 4 70";
-static char g_dmdtCrashCmd[320] = "";
+static char g_dmdtCrashCmd[1280] = "";
+/*
+ * GAL_VC_LAYOUTS: several contexts, each with its own window lists, for a car
+ * whose own map is in more than one layout. The Audi TT (#99) shows it on the
+ * MMI's NAV screen, layouts 10 (NAV) and 89 (NAV with a route), under the HMI
+ * layer (16). Entries are separated by '/', each one
+ * "context:windows to show:stock windows", windows separated by ',':
+ *   GAL_VC_LAYOUTS=10:16,3:16,19/89:20,16,3:20,16,19
+ * Set, it replaces the single "dc context displayable" pair. The hook and the
+ * uninstaller read the same key for their restore.
+ */
+static char g_vcLayouts[160] = "";
+#define DMDT_SHELL_PREFIX "LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib IPL_CONFIG_DIR=/etc/eso/production /eso/bin/apps/dmdt "
+/* field 1: the windows to show, 2: the stock ones. One dmdt run per entry,
+ * chained into one string for dmdt_run_thread, which adds the prefix to the
+ * first and the stderr redirect to the last. */
+static void build_layout_cmds(char* out, size_t size, int field) {
+    char spec[sizeof(g_vcLayouts)];
+    char* save = NULL;
+    size_t used = 0;
+    out[0] = 0;
+    snprintf(spec, sizeof(spec), "%s", g_vcLayouts);
+    for (char* entry = strtok_r(spec, "/", &save); entry; entry = strtok_r(NULL, "/", &save)) {
+        char* ctx = entry;
+        char* show = strchr(ctx, ':');
+        char* stock = show ? strchr(show + 1, ':') : NULL;
+        if (!stock) continue;
+        *show++ = 0;
+        *stock++ = 0;
+        char* windows = field == 1 ? show : stock;
+        for (char* c = windows; *c; ++c) if (*c == ',') *c = ' ';
+        int n = snprintf(out + used, size - used, "%sdc %s %s",
+                         used ? " 2>/dev/null; " DMDT_SHELL_PREFIX : "", ctx, windows);
+        if (n < 0 || (size_t)n >= size - used) { out[used] = 0; break; }
+        used += (size_t)n;
+    }
+}
 static void build_dmdt_args() {
     snprintf(g_dmdtShow, sizeof(g_dmdtShow), "dc %u %u", g_vcContext, g_vcDisplayable);
     snprintf(g_dmdtRestore, sizeof(g_dmdtRestore), "dc %u %u", g_vcContext, g_vcRestore);
+    if (g_vcLayouts[0]) {
+        char show[sizeof(g_dmdtShow)], stock[sizeof(g_dmdtRestore)];
+        build_layout_cmds(show, sizeof(show), 1);
+        build_layout_cmds(stock, sizeof(stock), 2);
+        if (show[0] && stock[0]) {
+            snprintf(g_dmdtShow, sizeof(g_dmdtShow), "%s", show);
+            snprintf(g_dmdtRestore, sizeof(g_dmdtRestore), "%s", stock);
+        }
+    }
     snprintf(g_dmdtSelect, sizeof(g_dmdtSelect), "sc %u %u", g_vcDisplay, g_vcContext);
     snprintf(g_dmdtCrashCmd, sizeof(g_dmdtCrashCmd),
              "LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib IPL_CONFIG_DIR=/etc/eso/production /eso/bin/apps/dmdt %s 2>/dev/null; "
@@ -486,7 +533,7 @@ struct DmdtRun { const char* args; int status; };
 
 static void* dmdt_run_thread(void* arg) {
     DmdtRun* run = (DmdtRun*)arg;
-    char cmd[256];
+    char cmd[1024];
     snprintf(cmd, sizeof(cmd),
              "LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib IPL_CONFIG_DIR=/etc/eso/production /eso/bin/apps/dmdt %s 2>/dev/null",
              run->args);
@@ -603,6 +650,14 @@ static void check_map_window() {
         return;
     }
     if (w == windowWidth && h == windowHeight) return;
+    /* The installer kept this size on purpose: the owner's GAL_PLAYER_WINDOW,
+     * or a makewindow train (Q7 K0730: window 1440x542, but 1440x454 fills
+     * the cockpit, #290). */
+    if (access("/eso/lib/gal_dualscreen/window_keep", F_OK) == 0) {
+        LOG("display: the cockpit's map window is %dx%d; keeping %dx%d from the settings, chosen on purpose (window_keep)",
+            w, h, windowWidth, windowHeight);
+        return;
+    }
     LOG("display: the cockpit's map window is %dx%d, the settings say %dx%d; using %dx%d and correcting the settings for the next start",
         w, h, windowWidth, windowHeight, w, h);
     windowWidth = w;
@@ -627,14 +682,24 @@ static pthread_t g_ctxThread;
 static bool g_ctxThreadStarted = false;       /* main thread only */
 static unsigned g_ctxReasserts = 0;           /* context thread only */
 
+/* The context's first window; with GAL_VC_LAYOUTS the player's own window
+ * wherever it is listed, because the HMI layer sits above it. */
 static int parse_context_window(char* out, unsigned context) {
     bool inContext = false;
+    int first = -2;
     for (char* line = strtok(out, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         unsigned id = 0u;
-        if (sscanf(line, " context id: %u", &id) == 1) { inContext = (id == context); continue; }
-        if (inContext && sscanf(line, " %u (", &id) == 1) return (int)id;
+        if (sscanf(line, " context id: %u", &id) == 1) {
+            if (inContext) break;
+            inContext = (id == context);
+            continue;
+        }
+        if (inContext && sscanf(line, " %u (", &id) == 1) {
+            if (!g_vcLayouts[0] || id == g_vcDisplayable) return (int)id;
+            if (first < 0) first = (int)id;
+        }
     }
-    return -2;
+    return first;
 }
 
 static void* context_check_thread(void* arg) {
@@ -750,6 +815,39 @@ static bool g_hdRestartGal = false;       /* set by hd_recover(), done at exit *
 #define HD_STEP_PATH "/mnt/app/eso/lib/gal_dualscreen/hd_step"
 static unsigned g_nvssOutput = 1;         /* GAL_PLAYER_NVSS_OUTPUT: 1 as aberbic's cluster path; gal uses 0 (LVDS) for the centre screen */
 static bool g_nvssActive = false;
+/* GAL_PLAYER_NVSS_DIRECT=0: never draw straight with NvSS. On the Audi TT
+ * (#99) the player then held the decoder Android Auto's own screen needs:
+ * that screen gave up after a few seconds until the player lost NvSS. */
+static bool g_nvssDirect = true;
+/* GAL_PLAYER_NVSS_SURVIVE (off by default; player/nvss_refused.h): keep the
+ * last picture through a refused one and decode again from the next
+ * keyframe, asking the phone for one (#169, #312, #232). */
+static nvss_refused g_nr;
+/* GAL_PLAYER_NVSS_SPLIT (off by default; player/nvss_split.h). */
+/* On by default from v1.2.23: car-tested on an A4 B9 K3346 (wiskiw, #169).
+ * Without it a picture over the buffer is refused anyway and the map goes;
+ * pictures that fit are untouched. 0 turns it off. */
+static bool g_nvssSplit = true;
+static unsigned g_nvssSplitPictures __attribute__((unused)) = 0;
+static const char* kIdrRequestMarker = "/tmp/gal_request_idr";
+
+/* Read by the hook from routeMessage: "focus" or "ui". */
+static void nvss_ask_keyframe(int how) {
+    const char* what = how == NR_ASK_FOCUS ? "focus\n" : "ui\n";
+    /* Written in place with one write(): /tmp on the unit is /dev/shmem,
+     * which has no rename() (rule 3). v1.2.23-beta.1 wrote a temporary file
+     * and renamed it, the rename failed, and the hook never saw a request
+     * (wiskiw, #169). The hook reads the first word; a half-written file
+     * reads as "focus", the default. */
+    int fd = open(kIdrRequestMarker, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    if (fd >= 0) {
+        (void)write(fd, what, strlen(what));
+        close(fd);
+    }
+    LOG("hwdecode: asked the phone for a keyframe (%s, %u of %u) t=%llu.%03llu",
+        how == NR_ASK_FOCUS ? "focus grant" : "UiConfig", g_nr.asks, g_nr.ask_max, T_ARGS(now_us()));
+}
+static bool g_badgeOn = false;            /* CLUSTERMAP_SPEED_BADGE (player/badge.h) */
 
 #ifdef __QNX__
 struct NvssOpenParams { uint32_t output, reserved; uint8_t priority, useLayer, layer, pad; uint32_t buffers, r2, r3; };
@@ -786,6 +884,10 @@ static int g_nvssLargestAu = 0;   /* bytes, largest picture decoded so far */
 
 static bool nvss_open(int frameW, int frameH, int windowW, int windowH,
                       int marginW, int marginH) {
+    if (!g_nvssDirect) {
+        LOG("hwdecode: drawing straight to the cockpit is off (GAL_PLAYER_NVSS_DIRECT=0); decoding into memory");
+        return false;
+    }
     if (access(NVSS_OFF_MARKER, F_OK) == 0) {
         LOG("hwdecode: off for this boot (%s), using software decode", NVSS_OFF_MARKER);
         return false;
@@ -874,11 +976,14 @@ static bool nvss_open(int frameW, int frameH, int windowW, int windowH,
             windowW, windowH, (unsigned long long)((now_us() - began) / 1000ULL));
     }
     g_nvssActive = true;
+    if (g_badgeOn)
+        LOG("speed badge: not drawn, this decoder draws straight to the cockpit (GAL_PLAYER_NVSS_DIRECT=0 lets the player draw it)");
     return true;
 }
 
-/* 0 = decoded, <0 = failed. */
-static int nvss_decode(const uint8_t* data, int size) {
+/* 0 = decoded, -2 = refused for its size (kNvssNoBuffer, still after the
+ * retry), -1 = any other failure. */
+static int nvss_decode_one(const uint8_t* data, int size) {
     NvssInput in;
     memset(&in, 0, sizeof(in));
     in.data = (void*)data; in.length = (uint32_t)size; in.timestamp = UINT64_MAX;   /* no timestamp scheduling */
@@ -902,10 +1007,38 @@ static int nvss_decode(const uint8_t* data, int size) {
     if (rc != 0) {
         LOGE("hwdecode: NvSSVideoDecode=0x%x after %u retries (picture %d bytes, largest before it %d)",
              (unsigned)rc, retries, size, g_nvssLargestAu);
-        return -1;
+        return (uint32_t)rc == kNvssNoBuffer ? -2 : -1;
     }
-    if (size > g_nvssLargestAu) g_nvssLargestAu = size;
     return 0;
+}
+
+/* GAL_PLAYER_NVSS_SPLIT (player/nvss_split.h): a picture over the decoder's
+ * 512,000-byte input buffer goes in pieces. */
+static int nvss_decode(const uint8_t* data, int size) {
+    int rc;
+    if (!g_nvssSplit || size <= kNvssSplitMax) {
+        rc = nvss_decode_one(data, size);
+    } else {
+        size_t off = 0, len;
+        unsigned piece = 0, pieces = nvss_split_count(data, (size_t)size, kNvssSplitMax);
+        LOG("hwdecode: a %d-byte picture is over the decoder's 512000-byte buffer; giving it %u pieces (GAL_PLAYER_NVSS_SPLIT) t=%llu.%03llu",
+            size, pieces, T_ARGS(now_us()));
+        rc = 0;
+        while (off < (size_t)size && rc == 0) {
+            len = nvss_split_next(data, (size_t)size, off, kNvssSplitMax);
+            ++piece;
+            rc = nvss_decode_one(data + off, (int)len);
+            if (rc != 0)
+                LOGE("hwdecode: piece %u of %u (%u bytes) failed", piece, pieces, (unsigned)len);
+            off += len;
+        }
+        if (rc == 0) {
+            g_nvssSplitPictures++;
+            LOG("hwdecode: all %u pieces taken (%u split pictures so far)", pieces, g_nvssSplitPictures);
+        }
+    }
+    if (rc == 0 && size > g_nvssLargestAu) g_nvssLargestAu = size;
+    return rc;
 }
 
 static void nvss_close() {
@@ -976,17 +1109,19 @@ static void hd_recover(int w, int h, const char* why) {
     }
 }
 
-/* The smaller frame lasts one boot (#169, #94): the hook read hd_step when
- * gal started, before any player, so the first player of that gal removes
- * it and the next boot tries the chosen frame again. A failure there saves
- * the step again. The failures seen are single oversized pictures at
- * random, not a frame the unit can never decode. */
-static void hd_step_consume() {
+/* The smaller frame is used once (#169, #94): the hook reads hd_step at each
+ * session start, before the player, so a player running at a frame other
+ * than the one that failed is already using it and removes it; the next
+ * boot tries the chosen frame again. A failure there saves the step again.
+ * The failures seen are single oversized pictures at random, not a frame
+ * the unit can never decode. Until v1.2.23-beta.1 the step was kept while
+ * the failure marker existed, so a phone reconnected on the same boot ran
+ * smaller and so did the whole next boot (wiskiw, #169). */
+static void hd_step_consume(int w, int h) {
     if (access(HD_STEP_PATH, F_OK) != 0) return;
-    /* A failure on this boot saved the step for the next one (or for the
-     * gal that "restart" starts): a phone reconnecting now must not take it
-     * away before it is used. */
-    if (access(HD_FAILED_MARKER, F_OK) == 0) return;
+    /* Still at the frame that failed: this session started before the
+     * failure saved the step, so it hasn't been used yet. */
+    if (hd_failed_this_boot(w, h)) return;
     char buf[16] = {0};
     int fd = open(HD_STEP_PATH, O_RDONLY);
     if (fd >= 0) { (void)read(fd, buf, sizeof(buf) - 1); close(fd); }
@@ -1049,6 +1184,13 @@ static bool g_nvmWanted = false;         /* hw asked and NvSS could not draw to 
  * software decode. The NvSS path above (Audi, drawing straight to the
  * cockpit) is not affected. */
 static bool g_hwHd = false;
+/* GAL_PLAYER_HW_VISIBLE=1: with a 720p/1080p frame decoded into memory, copy
+ * only the part the cockpit shows (the frame less GAL_SECONDARY_MARGINS) and
+ * hand that on as the picture, instead of the whole frame. On an Audi TT the
+ * 1440x542 shown is 38 % of 1920x1080: the full copy kept it at about 14
+ * pictures a second at 96 % CPU (#99); smondejar's visible-only copy reached
+ * about 25. Off by default until a car confirms it. */
+static bool g_hwVisible = false;
 #ifdef __QNX__
 #define NVM_MAX_PICS 24
 struct NvmPic { void* surface; int refs; };
@@ -1226,6 +1368,17 @@ static int nvm_cb_display(void*, void* p, long long) {
     int rc = p_nvmSurfaceLock(picture->surface, map);
     if (rc != 0) { LOG("hwdecode: NvMediaVideoSurfaceLock=0x%x", (unsigned)rc); g_nvmFailed = true; return 0; }
     int w = (int)g_nvmW, h = (int)g_nvmH;
+    int cx = 0, cy = 0, cw = w, ch = h;     /* the part copied out */
+    if (g_hwVisible && ((w == 1920 && h == 1080) || (w == 1280 && h == 720)) &&
+        (g_marginW > 0 || g_marginH > 0) && g_marginW < w - 16 && g_marginH < h - 16) {
+        cx = g_marginW / 2;                 /* as fit_frame places the content */
+        cy = g_marginH / 2;
+        cw = (w - g_marginW) & ~1;          /* 4:2:0 needs even sizes */
+        ch = (h - g_marginH) & ~1;
+        /* An 800x480 picture is Android Auto's own size, whose margins the
+         * renderer cuts again: keep the whole frame then. */
+        if (cw == 800 && ch == 480) { cx = 0; cy = 0; cw = w; ch = h; }
+    }
     const uint8_t* srcY = (const uint8_t*)(uintptr_t)map[2];
     const uint8_t* srcU = (const uint8_t*)(uintptr_t)map[4];
     const uint8_t* srcV = (const uint8_t*)(uintptr_t)map[6];
@@ -1240,23 +1393,26 @@ static int nvm_cb_display(void*, void* p, long long) {
         return 0;
     }
     pthread_mutex_lock(&g_frameMutex);
-    RGBABuffer* buf = g_framePool.getWriteBuffer(w, h);
+    RGBABuffer* buf = g_framePool.getWriteBuffer(cw, ch);
     buf->packetBytes = g_nvmPacketBytes;
     buf->isKeyframe = g_nvmPacketKey;
     buf->colorFull = g_nvmFull;
     buf->colorBt709 = g_nvmBt709;
     uint8_t* dstY = buf->pixels;
-    uint8_t* dstU = dstY + (w * h);
-    uint8_t* dstV = dstU + ((w / 2) * (h / 2));
-    for (int y = 0; y < h; ++y) memcpy(dstY + y * w, srcY + (size_t)y * pitchY, w);
+    uint8_t* dstU = dstY + (cw * ch);
+    uint8_t* dstV = dstU + ((cw / 2) * (ch / 2));
+    for (int y = 0; y < ch; ++y)
+        memcpy(dstY + y * cw, srcY + (size_t)(cy + y) * pitchY + cx, cw);
     if ((g_decodedFrameCount & 31u) == 0) {
         uint64_t sum = 0, count = 0;
-        for (int y = 8; y < h; y += 16)
-            for (int x = 8; x < w; x += 16, ++count) sum += dstY[y * w + x];
+        for (int y = 8; y < ch; y += 16)
+            for (int x = 8; x < cw; x += 16, ++count) sum += dstY[y * cw + x];
         g_lastLuma = count ? (unsigned)(sum / count) : 0u;
     }
-    for (int y = 0; y < h / 2; ++y) memcpy(dstU + y * (w / 2), srcU + (size_t)y * pitchU, w / 2);
-    for (int y = 0; y < h / 2; ++y) memcpy(dstV + y * (w / 2), srcV + (size_t)y * pitchV, w / 2);
+    for (int y = 0; y < ch / 2; ++y)
+        memcpy(dstU + y * (cw / 2), srcU + (size_t)(cy / 2 + y) * pitchU + cx / 2, cw / 2);
+    for (int y = 0; y < ch / 2; ++y)
+        memcpy(dstV + y * (cw / 2), srcV + (size_t)(cy / 2 + y) * pitchV + cx / 2, cw / 2);
     g_framePool.publishWrite();
     g_newFrameReady = true;
     g_decodedFrameCount++;
@@ -1264,9 +1420,16 @@ static int nvm_cb_display(void*, void* p, long long) {
     pthread_cond_signal(&g_frameCond);
     pthread_mutex_unlock(&g_frameMutex);
     p_nvmSurfaceUnlock(picture->surface);
-    if (g_nvmPublished++ == 0)
+    if (g_nvmPublished++ == 0) {
         LOG("hwdecode: first picture from the hardware decoder (%dx%d, pitches %u/%u) t=%llu.%03llu",
             w, h, (unsigned)pitchY, (unsigned)pitchU, T_ARGS(now_us()));
+        if (cw != w || ch != h)
+            LOG("hwdecode: copying only the visible %dx%d at %d,%d of each %dx%d picture (GAL_PLAYER_HW_VISIBLE=1)",
+                cw, ch, cx, cy, w, h);
+        else if (g_hwVisible)
+            LOG("hwdecode: GAL_PLAYER_HW_VISIBLE=1 has nothing to cut here (%dx%d frame, margins %dx%d); copying it whole",
+                w, h, g_marginW, g_marginH);
+    }
     return 1;
 }
 
@@ -1458,6 +1621,8 @@ static void check_program(GLuint prog, const char* name) {
 }
 
 #include "splash.h"
+#include "badge.h"
+#include "picture.h"
 
 void InitGL() {
     GLuint vs = glCreateShader(GL_VERTEX_SHADER);
@@ -1973,8 +2138,39 @@ static void* DecoderThreadFunc(void* arg) {
                         hasDecodedKeyframe = true;
                         LOG("decoder: first keyframe for the hardware decoder t=%llu.%03llu", T_ARGS(now_us()));
                     }
+                    /* GAL_PLAYER_NVSS_SURVIVE: while holding the last picture
+                     * after a refused one, skip to the next keyframe. */
+                    int nrAsk = NR_ASK_NONE;
+                    enum nr_action nrAct = nr_before(&g_nr, parser->key_frame == 1,
+                                                     now_us() / 1000ULL, &nrAsk);
+                    if (nrAsk != NR_ASK_NONE) nvss_ask_keyframe(nrAsk);
+                    if (nrAct == NR_SKIP) {
+                        /* Still acknowledged: the phone stops at its unacknowledged limit. */
+                        if (g_ackEveryFrame) ack_settle(false); else write_ack();
+                        continue;
+                    }
+                    int decRc = nrAct == NR_GIVE_UP ? -3 : 0;
+                    if (decRc == -3) {
+                        LOGE("hwdecode: no keyframe came within %llu s of the refused picture; giving up as before (GAL_PLAYER_NVSS_HOLD_S)",
+                             (unsigned long long)(g_nr.hold_ms / 1000ULL));
+                    }
                     uint64_t t_dec_start = now_us();
-                    if (nvss_decode(packet->data, packet->size) != 0) {
+                    if (decRc == 0) decRc = nvss_decode(packet->data, packet->size);
+                    if (decRc == -2) {
+                        nrAsk = NR_ASK_NONE;
+                        if (nr_refused(&g_nr, 1, (unsigned long)g_decodedFrameCount,
+                                       now_us() / 1000ULL, &nrAsk) == NR_SKIP) {
+                            LOG("hwdecode: refused %d-byte picture skipped; keeping the last picture until the next keyframe (%u of %u in a row, GAL_PLAYER_NVSS_SURVIVE) t=%llu.%03llu",
+                                packet->size, g_nr.in_row, g_nr.max_in_row, T_ARGS(now_us()));
+                            if (nrAsk != NR_ASK_NONE) nvss_ask_keyframe(nrAsk);
+                            if (g_ackEveryFrame) ack_settle(false); else write_ack();
+                            continue;
+                        }
+                        if (g_nr.on)
+                            LOGE("hwdecode: %u refused pictures in a row; giving up as before (GAL_PLAYER_NVSS_SURVIVE)",
+                                 g_nr.in_row);
+                    }
+                    if (decRc != 0) {
                         if (g_streamFrameWidth > 800 || g_streamFrameHeight > 480)
                             hd_recover(g_streamFrameWidth, g_streamFrameHeight,
                                        g_decodedFrameCount ? "decode failed" : "first decode failed");
@@ -1983,6 +2179,12 @@ static void* DecoderThreadFunc(void* arg) {
                         g_running = false;
                         pthread_cond_broadcast(&g_frameCond);
                         break;
+                    }
+                    {
+                        uint64_t heldMs = nr_decoded(&g_nr, now_us() / 1000ULL);
+                        if (heldMs)
+                            LOG("hwdecode: decoding again; the last picture was held %llu ms (keyframe asked %u times) t=%llu.%03llu",
+                                (unsigned long long)heldMs, g_nr.asks, T_ARGS(now_us()));
                     }
                     if (g_decodedFrameCount == 0) request_display_switch();
                     pthread_mutex_lock(&g_frameMutex);
@@ -2293,6 +2495,9 @@ static void load_player_config() {
             if (strcmp(key, "GAL_PLAYER_THREADS") == 0) {
                 int t = atoi(val);
                 if (t >= 1 && t <= 8) g_ffmpegThreadCount = t;
+            } else if (strcmp(key, "CLUSTERMAP_AA_TOUCH_CURSOR") == 0 ||
+                       strcmp(key, "CLUSTERMAP_CP_TOUCH_CURSOR") == 0) {
+                if (strcmp(val, "1") == 0) g_pictureOn = true; /* the dot follows the picture: picture.h */
             } else if (strcmp(key, "GAL_PLAYER_IDLE_BYTES") == 0) {
                 g_idleMaxBytes = atoi(val);
             } else if (strcmp(key, "GAL_PLAYER_HEARTBEAT_HZ") == 0) {
@@ -2344,6 +2549,10 @@ static void load_player_config() {
             } else if (strcmp(key, "GAL_VC_DISPLAYABLE_ID") == 0) {
                 int v = atoi(val);
                 if (v > 0 && v < 1000) g_vcDisplayable = (unsigned)v;
+            } else if (strcmp(key, "GAL_VC_LAYOUTS") == 0) {
+                /* Digits and separators only: it ends up in a shell command. */
+                if (strlen(val) < sizeof(g_vcLayouts) && strspn(val, "0123456789,:/") == strlen(val))
+                    snprintf(g_vcLayouts, sizeof(g_vcLayouts), "%s", val);
             } else if (strcmp(key, "GAL_VC_RESTORE_DISPLAYABLE_ID") == 0) {
                 int v = atoi(val);
                 if (v > 0 && v < 1000) g_vcRestore = (unsigned)v;
@@ -2360,9 +2569,28 @@ static void load_player_config() {
             } else if (strcmp(key, "GAL_ACK_EVERY_FRAME") == 0) {
                 /* 1: ACK every frame; the hook reads the same key. */
                 g_ackEveryFrame = atoi(val) == 1;
+            } else if (strcmp(key, "GAL_PLAYER_NVSS_DIRECT") == 0) {
+                g_nvssDirect = atoi(val) != 0;
+            } else if (strcmp(key, "GAL_PLAYER_NVSS_SPLIT") == 0) {
+                /* 1: pictures over the decoder's 512,000-byte buffer go in pieces (#169). */
+                g_nvssSplit = atoi(val) == 1;
+            } else if (strcmp(key, "GAL_PLAYER_NVSS_SURVIVE") == 0) {
+                /* 1: keep the last picture through a refused one (#169). */
+                g_nr.on = atoi(val) == 1;
+            } else if (strcmp(key, "GAL_PLAYER_NVSS_HOLD_S") == 0) {
+                int v = atoi(val);
+                if (v >= 1 && v <= 120) g_nr.hold_ms = (uint64_t)v * 1000ULL;
+            } else if (strcmp(key, "GAL_PLAYER_NVSS_ASK_IDR") == 0) {
+                /* focus (default), ui, or off */
+                if (strcmp(val, "focus") == 0) g_nr.ask = NR_ASK_FOCUS;
+                else if (strcmp(val, "ui") == 0) g_nr.ask = NR_ASK_UI;
+                else if (strcmp(val, "off") == 0 || strcmp(val, "0") == 0) g_nr.ask = NR_ASK_NONE;
             } else if (strcmp(key, "GAL_PLAYER_HW_HD") == 0) {
                 /* 1: the unit's decoder into memory for 720p/1080p frames too. */
                 g_hwHd = atoi(val) == 1;
+            } else if (strcmp(key, "GAL_PLAYER_HW_VISIBLE") == 0) {
+                /* 1: copy only the shown part of a hardware-decoded HD frame. */
+                g_hwVisible = atoi(val) == 1;
             } else if (strcmp(key, "GAL_PLAYER_REASSERT") == 0) {
                 /* 1: switch the cockpit to the player again when the unit set it back. */
                 g_reassert = atoi(val) == 1;
@@ -2372,6 +2600,8 @@ static void load_player_config() {
             } else if (strcmp(key, "CLUSTERMAP_SPLASH") == 0) {
                 /* 0: no start-up splash (player/splash.h). */
                 g_splashOn = atoi(val) != 0;
+            } else if (badge_conf_key(key, val)) {
+                /* CLUSTERMAP_SPEED_BADGE*: player/badge.h, read again live there. */
             } else if (strcmp(key, "CLUSTERMAP_HD_RECOVERY") == 0) {
                 if (strcmp(val, "stock") == 0) g_hdRecovery = HD_RECOVERY_STOCK;
                 else if (strcmp(val, "restart") == 0) g_hdRecovery = HD_RECOVERY_RESTART;
@@ -2444,6 +2674,8 @@ static void load_player_config() {
     if (g_vcContext != 70u || g_vcDisplay != 4u || g_vcDisplayable != 3u || g_vcRestore != 33u)
         LOG("dmdt: cockpit context %u on display %u, player displayable %u, stock map %u (from the settings)",
             g_vcContext, g_vcDisplay, g_vcDisplayable, g_vcRestore);
+    if (g_vcLayouts[0])
+        LOG("dmdt: layouts %s: show '%s', restore '%s'", g_vcLayouts, g_dmdtShow, g_dmdtRestore);
 
     // Environment variables override config file
     const char* env_threads = getenv("GAL_PLAYER_THREADS");
@@ -2590,8 +2822,14 @@ int main(int argc, char* argv[]) {
         LOG("stream-player: another instance is already running, exiting immediately to prevent duplicate renderers");
         return 0;
     }
+    nr_init(&g_nr);
     load_player_config();
-    hd_step_consume();
+    if (g_nvssSplit)
+        LOG("hwdecode: pictures over %d bytes go to the decoder in pieces (GAL_PLAYER_NVSS_SPLIT)", kNvssSplitMax);
+    if (g_nr.on)
+        LOG("hwdecode: a refused picture keeps the last picture up to %llu s while waiting for a keyframe (asking: %s) (GAL_PLAYER_NVSS_SURVIVE)",
+            (unsigned long long)(g_nr.hold_ms / 1000ULL),
+            g_nr.ask == NR_ASK_FOCUS ? "focus grant" : g_nr.ask == NR_ASK_UI ? "UiConfig" : "no");
     apply_player_priority();
 
     for (int i = 1; i < argc; ++i) {
@@ -2709,6 +2947,7 @@ int main(int argc, char* argv[]) {
             windowWidth, windowHeight);
         g_hwDecoder = false;
     }
+    hd_step_consume(g_streamFrameWidth, g_streamFrameHeight);
     if (hdStream && hd_failed_this_boot(g_streamFrameWidth, g_streamFrameHeight)) {
         /* No software HD after a hardware failure (#169): leave the car's
          * map, draw nothing, ACK nothing, until gal ends this player. */
@@ -2982,6 +3221,7 @@ int main(int argc, char* argv[]) {
             } else {
                 glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_LUMINANCE, GL_UNSIGNED_BYTE, pY);
             }
+            picture_note(pY, w, h, frameStartUs); /* light or dark, for the touchpad cursor */
 
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, g_texU);
@@ -3046,6 +3286,8 @@ int main(int argc, char* argv[]) {
                     LOGE("render: SHADER PATH FAILED -- GPU YUV requires shaders! (Screen is blank)");
             }
             splash_draw(windowWidth, windowHeight, now_us());
+            badge_conf_reload(now_us());
+            badge_draw(windowWidth, windowHeight, now_us());
 
 #ifdef __QNX__
             if (!eglSwapBuffers(eglDisplay, eglSurface)) {

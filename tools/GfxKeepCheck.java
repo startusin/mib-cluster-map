@@ -13,8 +13,8 @@ import java.util.zip.ZipFile;
  * Verifies build/ClusterMapGfxKeep.jar against a converted stock lsd.jar of
  * MHI2_ER_AU57x_K3663:
  *  1. Runs WheelZoomCheck on UpdateGfxState + GfxKeep + ManeuverMapper +
- *     SideStreets (class version 46, bytecode verification, stock
- *     UpdateGfxState shape).
+ *     SideStreets (class version 46, bytecode verification,
+ *     stock UpdateGfxState shape).
  *  2. Verifies every class, method (public or declared), constructor, and
  *     field (public or declared) accessed via Java reflection in GfxKeep
  *     against the stock lsd.jar class files.
@@ -370,4 +370,3 @@ public final class GfxKeepCheck {
         failures++;
     }
 }
-

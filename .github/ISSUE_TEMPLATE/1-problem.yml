@@ -1,0 +1,166 @@
+name: 'Something doesn''t work'
+description: 'The install, the map, CarPlay, Android Auto or an extra does not do what it should.'
+labels: ['problem']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in your own language if that is easier.
+
+        Please check the [FAQ](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md) first. One problem per issue.
+
+        **Units whose train starts with `MST2_` or `MHI2Q_`, MIB3 and MH2P are not supported:** see [other units](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#other-units).
+  - type: dropdown
+    id: train_start
+    attributes:
+      label: 'Train starts with'
+      description: '[How to find your train](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#find-train)'
+      options:
+        - 'MHI2_ER (Europe)'
+        - 'MHI2_US'
+        - 'MHI2_CN'
+        - 'MHI2_JP'
+        - 'MHI2_KR'
+        - 'MHI2_TW'
+        - 'Other MHI2_'
+        - 'MHI2Q_ (not supported)'
+        - 'MST2_ (not supported)'
+        - 'I don''t know'
+    validations:
+      required: true
+  - type: dropdown
+    id: train
+    attributes:
+      label: 'Firmware train'
+      description: 'Ignore a _1 or _2 at the end. [How to find your train](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#find-train)'
+      options:
+        - 'Not in this list'
+        - 'I don''t know'
+        - 'MHI2_CN_AU57x_K1006'
+        - 'MHI2_CN_AUG22_K0730'
+        - 'MHI2_CN_VW48x_P1102'
+        - 'MHI2_ER_AU276_P3243'
+        - 'MHI2_ER_AU276_P5088'
+        - 'MHI2_ER_AU276_P5510'
+        - 'MHI2_ER_AU37x_P4203'
+        - 'MHI2_ER_AU37x_P5089'
+        - 'MHI2_ER_AU37x_P5153'
+        - 'MHI2_ER_AU43x_P5098'
+        - 'MHI2_ER_AU57x_K3663'
+        - 'MHI2_ER_AU57x_P3236'
+        - 'MHI2_ER_AU57x_P3634'
+        - 'MHI2_ER_AU62x_K3331'
+        - 'MHI2_ER_AUG22_K3344'
+        - 'MHI2_ER_AUG22_K3346'
+        - 'MHI2_ER_POG11_K5126'
+        - 'MHI2_ER_POG24_K4196'
+        - 'MHI2_ER_SEG11_P4193'
+        - 'MHI2_ER_SEG11_P4708'
+        - 'MHI2_ER_SEG11_P4709'
+        - 'MHI2_ER_SKG11_K3343'
+        - 'MHI2_ER_SKG13_P4523'
+        - 'MHI2_ER_SKG13_P4526'
+        - 'MHI2_ER_VWG11_K3332'
+        - 'MHI2_ER_VWG11_K3342'
+        - 'MHI2_ER_VWG11_P3301'
+        - 'MHI2_ER_VWG13_K4525'
+        - 'MHI2_ER_VWG13_P3657'
+        - 'MHI2_ER_VWG13_P4174'
+        - 'MHI2_ER_VWG13_P4512'
+        - 'MHI2_ER_VWG13_P4521'
+        - 'MHI2_JP_VW48x_P1001'
+        - 'MHI2_KR_AU57x_P0901'
+        - 'MHI2_TW_AUG11_P0011'
+        - 'MHI2_TW_AUG11_S0011'
+        - 'MHI2_TW_AUG22_P0701'
+        - 'MHI2_US_AU276_P5083'
+        - 'MHI2_US_AU37x_K5512'
+        - 'MHI2_US_AU37x_P5107'
+        - 'MHI2_US_AU43x_P5124'
+        - 'MHI2_US_AU43x_P5180'
+        - 'MHI2_US_AU57x_K3341'
+        - 'MHI2_US_AU57x_P3237'
+        - 'MHI2_US_AU57x_P3327'
+        - 'MHI2_US_AUG22_K3345'
+        - 'MHI2_US_AUG22_K3347'
+        - 'MHI2_US_VWG13_P3662'
+    validations:
+      required: true
+  - type: input
+    id: train_other
+    attributes:
+      label: 'Train, if it is not in the list'
+      description: 'Copy it exactly as the car shows it.'
+      placeholder: 'MHI2_ER_VWG13_P4521'
+    validations:
+      required: false
+  - type: input
+    id: car
+    attributes:
+      label: 'Car and year'
+      placeholder: 'VW Passat B8, 2018'
+    validations:
+      required: true
+  - type: dropdown
+    id: phone
+    attributes:
+      label: 'Phone'
+      options:
+        - 'Android Auto'
+        - 'CarPlay'
+        - 'Both'
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: 'Connection'
+      description: 'Choose every way you tried.'
+      multiple: true
+      options:
+        - 'Cable'
+        - 'Wireless adapter'
+        - 'mib2h-wireless direct (no adapter)'
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: 'Adapter model, if you use one'
+      description: 'Make, model and its firmware version.'
+      placeholder: 'Ottocast Mini Pico'
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: 'ClusterMap version'
+      description: 'The number, not "latest".'
+      placeholder: 'v1.2.24'
+    validations:
+      required: true
+  - type: dropdown
+    id: wrong
+    attributes:
+      label: 'What''s wrong'
+      description: 'The closest one.'
+      options:
+        - 'It won''t install, or the update keeps restarting'
+        - 'Installed, but the map never shows'
+        - 'The map goes away or the car''s map comes back'
+        - 'Size or position of the map'
+        - 'Steering-wheel zoom'
+        - 'Song info or covers'
+        - 'Turn arrows or head-up display'
+        - 'Wireless adapter'
+        - 'Picture quality or speed'
+        - 'Something else'
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 'What happened, update_result.txt, photos, Save logs zip'
+      description: 'What you did, what you saw and what you expected. Drag the files in here. **update_result.txt** is in the ClusterMap folder on the SD card after an install attempt; if you can''t get it, say why. Save the logs before rebooting ([how](https://github.com/mib2h/mib2h-cluster-map/blob/main/docs/FAQ.md#send-logs)). Logs can contain phone names and Bluetooth addresses, and photos can show a VIN: check them first.'
+    validations:
+      required: true

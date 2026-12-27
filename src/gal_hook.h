@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+typedef enum { GAL_VC_VIEW_CLASSIC = 0, GAL_VC_VIEW_LARGE, GAL_VC_VIEW_SPORT, GAL_VC_VIEW_COUNT } gal_vc_view;
+typedef struct gal_vc_insets { unsigned top, bottom, left, right; int configured; } gal_vc_insets;
+
 typedef struct gal_secondary_config {
     unsigned width;
     unsigned height;
@@ -29,11 +32,13 @@ typedef struct gal_secondary_config {
     unsigned insets_right;
     unsigned ui_theme;
     unsigned ui_config_payload_len;
-    unsigned char ui_config_payload[16];
+    unsigned char ui_config_payload[24];
     /* Margins inside the coded frame that the phone leaves empty; the player
      * crops them off. High-resolution modes leave cockpit-window pixels. */
     unsigned margin_width;
     unsigned margin_height;
+    gal_vc_view active_view;
+    gal_vc_insets view_insets[GAL_VC_VIEW_COUNT];
 } gal_secondary_config;
 
 int gal_hook_init(const gal_secondary_config *config);
@@ -110,6 +115,8 @@ void gal_nav_rgd_exit(void) __attribute__((visibility("hidden")));
 int gal_video_send_ui_config(unsigned top, unsigned bottom, unsigned left,
                              unsigned right, unsigned ui_theme)
     __attribute__((visibility("hidden")));
+/* gal_hook.c: the session's current UiConfig, sent again (GAL_PLAYER_NVSS_SURVIVE's "ui" keyframe request). */
+int gal_hook_resend_ui_config(void) __attribute__((visibility("hidden")));
 /*
  * Isolated fixes from the 2026-09-15 Unix-socket car test. Each defaults ON;
  * setting its key to 0 in the environment or gal_dualscreen.conf runs the
